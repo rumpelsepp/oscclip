@@ -44,14 +44,14 @@ def test_supports_no_response(make_tty: Callable[..., FakeTty]) -> None:
 
 def test_write_primary(make_tty: Callable[..., FakeTty]) -> None:
     tty = make_tty(write_done())
-    kitty.write(tty, b"x", primary=True, timeout=0.1)
+    kitty.write(tty, {"text/plain": b"x"}, primary=True, timeout=0.1)
     assert tty.written[0] == b"\x1b]5522;type=write:loc=primary" + ST
 
 
 def test_write_chunking(make_tty: Callable[..., FakeTty]) -> None:
     data = bytes(range(256)) * 20  # 5120 bytes -> 6828 base64 characters
     tty = make_tty(write_done())
-    kitty.write(tty, data, timeout=0.1)
+    kitty.write(tty, {"text/plain": data}, timeout=0.1)
     wdata = tty.written[1:-1]
     assert len(wdata) == 2
     chunks = []
@@ -66,27 +66,30 @@ def test_write_chunking(make_tty: Callable[..., FakeTty]) -> None:
 
 def test_write_empty_data(make_tty: Callable[..., FakeTty]) -> None:
     tty = make_tty(write_done())
-    kitty.write(tty, b"", timeout=0.1)
-    assert tty.written == [b"\x1b]5522;type=write" + ST, b"\x1b]5522;type=wdata" + ST]
+    kitty.write(tty, {}, timeout=0.1)
+    assert tty.written == [
+        b"\x1b]5522;type=write" + ST,
+        b"\x1b]5522;type=wdata" + ST,
+    ]
 
 
 def test_write_permission_denied(make_tty: Callable[..., FakeTty]) -> None:
     tty = make_tty(packet("type=write:status=EPERM"))
     with pytest.raises(ClipboardDeniedError):
-        kitty.write(tty, b"x", timeout=0.1)
+        kitty.write(tty, {"text/plain": b"x"}, timeout=0.1)
 
 
 @pytest.mark.parametrize("status", ["EIO", "EINVAL", "ENOSYS", "EBUSY", "EFBIG"])
 def test_write_errors(make_tty: Callable[..., FakeTty], status: str) -> None:
     tty = make_tty(packet(f"type=write:status={status}"))
     with pytest.raises(ClipboardProtocolError):
-        kitty.write(tty, b"x", timeout=0.1)
+        kitty.write(tty, {"text/plain": b"x"}, timeout=0.1)
 
 
 def test_write_timeout(make_tty: Callable[..., FakeTty]) -> None:
     tty = make_tty()
     with pytest.raises(ClipboardTimeoutError):
-        kitty.write(tty, b"x", timeout=0.1)
+        kitty.write(tty, {"text/plain": b"x"}, timeout=0.1)
 
 
 def test_read(make_tty: Callable[..., FakeTty]) -> None:
@@ -142,7 +145,7 @@ def test_list_mime(make_tty: Callable[..., FakeTty]) -> None:
 
 
 def test_write_sequences() -> None:
-    sequences = list(build.write_sequences(b"hello"))
+    sequences = list(build.write_sequences({"text/plain": b"hello"}))
     assert sequences == [
         b"\x1b]5522;type=write" + ST,
         b"\x1b]5522;type=wdata:mime=" + b64(b"text/plain") + b";" + b64(b"hello") + ST,
@@ -151,13 +154,13 @@ def test_write_sequences() -> None:
 
 
 def test_write_sequences_primary() -> None:
-    sequences = list(build.write_sequences(b"x", primary=True))
+    sequences = list(build.write_sequences({"text/plain": b"x"}, primary=True))
     assert sequences[0] == b"\x1b]5522;type=write:loc=primary" + ST
 
 
 def test_write_sequences_chunking() -> None:
     data = bytes(10000)  # 13336 base64 characters -> 4 chunks
-    sequences = list(build.write_sequences(data))
+    sequences = list(build.write_sequences({"text/plain": data}))
     encoded = base64.b64encode(data)
     wdata = sequences[1:-1]
     assert len(wdata) == 4
@@ -240,3 +243,31 @@ def test_read_packets_wrong_packet_type() -> None:
 def test_read_packets_incomplete() -> None:
     with pytest.raises(ClipboardProtocolError):
         parse.read_packets([_packet("read", status="OK")])
+
+
+# --- multiple MIME types and aliases ---
+
+
+def test_write_sequences_multiple_mimes_and_aliases() -> None:
+    sequences = list(
+        build.write_sequences(
+            {"text/html": b"<b>x</b>", "text/plain": b"x"},
+            aliases={"text/plain": ["UTF8_STRING", "STRING"]},
+        )
+    )
+    assert sequences == [
+        b"\x1b]5522;type=write" + ST,
+        b"\x1b]5522;type=wdata:mime=" + b64(b"text/html") + b";" + b64(b"<b>x</b>") + ST,
+        b"\x1b]5522;type=wdata:mime=" + b64(b"text/plain") + b";" + b64(b"x") + ST,
+        b"\x1b]5522;type=walias:mime="
+        + b64(b"text/plain")
+        + b";"
+        + b64(b"UTF8_STRING STRING")
+        + ST,
+        b"\x1b]5522;type=wdata" + ST,
+    ]
+
+
+def test_read_sequence_primary() -> None:
+    sequence = build.read_sequence(["text/plain"], primary=True)
+    assert sequence == b"\x1b]5522;type=read:loc=primary;" + b64(b"text/plain") + ST

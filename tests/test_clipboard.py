@@ -48,13 +48,15 @@ def test_copy_osc52_explicit(make_tty: Callable[..., FakeTty]) -> None:
 def test_copy_kitty_mime(make_tty: Callable[..., FakeTty]) -> None:
     tty = make_tty(DECRPM_SUPPORTED + write_done())
     clipboard.copy(tty, b"\x89PNG\r\n\x1a\ndata", mime="image/png")
-    assert any(b"type=wdata:mime=" + b64(b"image/png") + b";" in entry for entry in tty.written)
+    wdata = b"type=wdata:mime=" + b64(b"image/png") + b";"
+    assert any(wdata in entry for entry in tty.written)
 
 
 def test_copy_auto_sniffs_image(make_tty: Callable[..., FakeTty]) -> None:
     tty = make_tty(DECRPM_SUPPORTED + write_done())
     clipboard.copy(tty, b"\x89PNG\r\n\x1a\ndata")
-    assert any(b"type=wdata:mime=" + b64(b"image/png") + b";" in entry for entry in tty.written)
+    wdata = b"type=wdata:mime=" + b64(b"image/png") + b";"
+    assert any(wdata in entry for entry in tty.written)
 
 
 def test_copy_auto_sniffs_text(make_tty: Callable[..., FakeTty]) -> None:
@@ -271,3 +273,44 @@ def test_client_paste(make_tty: Callable[..., FakeTty]) -> None:
     responses = DECRPM_SUPPORTED + read_ok() + read_data("text/plain", b"hello") + read_done()
     content = clipboard.Clipboard(terminal=make_tty(responses)).paste()
     assert content == clipboard.ClipboardContent(mime="text/plain", data=b"hello")
+
+
+# --- multiple MIME types and aliases ---
+
+
+def test_copy_aliases(make_tty: Callable[..., FakeTty]) -> None:
+    tty = make_tty(DECRPM_SUPPORTED + write_done())
+    clipboard.copy(tty, b"x", mime="text/plain", aliases=["UTF8_STRING"])
+    alias = b"type=walias:mime=" + b64(b"text/plain") + b";" + b64(b"UTF8_STRING")
+    assert any(alias in entry for entry in tty.written)
+
+
+def test_copy_many_kitty(make_tty: Callable[..., FakeTty]) -> None:
+    tty = make_tty(DECRPM_SUPPORTED + write_done())
+    clipboard.copy_many(tty, {"text/html": b"<b>x</b>", "text/plain": b"x"})
+    mimes = [b"text/html", b"text/plain"]
+    for mime in mimes:
+        assert any(b"type=wdata:mime=" + b64(mime) in entry for entry in tty.written)
+
+
+def test_copy_many_osc52_copies_plain_text(make_tty: Callable[..., FakeTty]) -> None:
+    tty = make_tty()
+    settings = clipboard.Settings(protocol=clipboard.Protocol.OSC52)
+    clipboard.copy_many(tty, {"text/html": b"<b>x</b>", "text/plain": b"x"}, settings)
+    assert tty.written == [b"\x1b]52;c;" + b64(b"x") + b"\x07"]
+
+
+def test_copy_many_osc52_without_plain_text(make_tty: Callable[..., FakeTty]) -> None:
+    settings = clipboard.Settings(protocol=clipboard.Protocol.OSC52)
+    with pytest.raises(ClipboardError, match="require the kitty"):
+        clipboard.copy_many(make_tty(), {"text/html": b"<b>x</b>"}, settings)
+
+
+def test_copy_many_unknown_alias_target(make_tty: Callable[..., FakeTty]) -> None:
+    with pytest.raises(ClipboardError, match="alias targets are not copied: image/png"):
+        clipboard.copy_many(make_tty(), {"text/plain": b"x"}, aliases={"image/png": ["x"]})
+
+
+def test_copy_many_empty(make_tty: Callable[..., FakeTty]) -> None:
+    with pytest.raises(ValueError, match="must not be empty"):
+        clipboard.copy_many(make_tty(), {})

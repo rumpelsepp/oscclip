@@ -39,7 +39,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--mime",
         action="append",
         metavar="MIME",
-        help="MIME type to read; may be given multiple times (default: text/plain)",
+        help="MIME type to read; may be given multiple times, the first available one is "
+        "written (default: text/plain)",
     )
     parser.add_argument(
         "--list-mime",

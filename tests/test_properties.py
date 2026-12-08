@@ -50,7 +50,7 @@ def test_osc52_query_round_trip(data: bytes) -> None:
 
 @given(st.binary(), _TEXT)
 def test_kitty_write_sequences_round_trip(data: bytes, mime: str) -> None:
-    sequences = list(kitty.build.write_sequences(data, mime=mime))
+    sequences = list(kitty.build.write_sequences({mime: data}))
     chunks = b""
     for seq in sequences[1:-1]:
         match = kitty.PACKET_RE.search(seq)

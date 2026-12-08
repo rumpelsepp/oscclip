@@ -47,6 +47,7 @@ def test_exports() -> None:
         "WriteOnlyTerminal",
         "clear",
         "copy",
+        "copy_many",
         "list_mime",
         "paste",
         "paste_image",
@@ -102,8 +103,17 @@ def test_clipboard_signatures() -> None:
         ("self", POS, REQUIRED),
         ("data", POS, REQUIRED),
         ("mime", KW, "auto"),
+        ("aliases", KW, ()),
     ]
-    assert params(cls.paste) == [("self", POS, REQUIRED), ("mimes", KW, ("text/plain",))]
+    assert params(cls.copy_many) == [
+        ("self", POS, REQUIRED),
+        ("contents", POS, REQUIRED),
+        ("aliases", KW, None),
+    ]
+    assert params(cls.paste) == [
+        ("self", POS, REQUIRED),
+        ("mimes", KW, ("text/plain",)),
+    ]
     for method in (cls.paste_image, cls.clear, cls.list_mime):
         assert params(method) == [("self", POS, REQUIRED)]
 
@@ -111,8 +121,24 @@ def test_clipboard_signatures() -> None:
 def test_function_signatures() -> None:
     term = ("term", POS, REQUIRED)
     settings = ("settings", POS, oscclip.Settings())
-    assert params(oscclip.copy) == [term, ("data", POS, REQUIRED), settings, ("mime", KW, "auto")]
-    assert params(oscclip.paste) == [term, settings, ("mimes", KW, ("text/plain",))]
+    assert params(oscclip.copy) == [
+        term,
+        ("data", POS, REQUIRED),
+        settings,
+        ("mime", KW, "auto"),
+        ("aliases", KW, ()),
+    ]
+    assert params(oscclip.copy_many) == [
+        term,
+        ("contents", POS, REQUIRED),
+        settings,
+        ("aliases", KW, None),
+    ]
+    assert params(oscclip.paste) == [
+        term,
+        settings,
+        ("mimes", KW, ("text/plain",)),
+    ]
     for func in (oscclip.paste_image, oscclip.clear, oscclip.list_mime):
         assert params(func) == [term, settings]
 

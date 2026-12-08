@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import base64
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 
 from oscclip.sequences import CSI, OSC, ST
 
@@ -17,54 +17,67 @@ CHUNK_SIZE = 4096
 #: Special "MIME type" to request the list of available MIME types.
 LIST_MIME = "."
 
+#: The private mode number of the protocol.
+MODE = b"5522"
+
 
 def capability_query() -> bytes:
     """Build a DECRQM query for mode 5522."""
-    return CSI + b"?5522$p"
-
-
-def write_sequence(*, primary: bool = False) -> bytes:
-    """Build the initial OSC 5522 write packet."""
-    return OSC + b"5522;" + _meta(b"type=write", primary) + ST
-
-
-def wdata_sequence(mime: str, payload: bytes) -> bytes:
-    """Build an OSC 5522 data packet for a single base64 encoded chunk."""
-    mime_b64 = base64.b64encode(mime.encode())
-    return OSC + b"5522;type=wdata:mime=" + mime_b64 + b";" + payload + ST
-
-
-def wdata_end_sequence() -> bytes:
-    """Build the end-of-transmission packet."""
-    return OSC + b"5522;type=wdata" + ST
-
-
-def read_sequence(mime_types: Sequence[str], *, primary: bool = False) -> bytes:
-    """Build an OSC 5522 read request."""
-    payload = base64.b64encode(" ".join(mime_types).encode())
-    return OSC + b"5522;" + _meta(b"type=read", primary) + b";" + payload + ST
+    return CSI + b"?" + MODE + b"$p"
 
 
 def write_sequences(
-    data: bytes,
+    contents: Mapping[str, bytes],
     *,
-    mime: str = "text/plain",
+    aliases: Mapping[str, Sequence[str]] | None = None,
     primary: bool = False,
 ) -> Iterator[bytes]:
     """Yield all sequences of a clipboard write request.
 
-    The data is base64 encoded first and then chunked up into chunks of at
-    most 4096 bytes, as required by the protocol.
+    Each MIME type's data is base64 encoded first and then split into chunks
+    of at most 4096 bytes; only the concatenation of the chunks needs to be
+    valid base64.  Aliases map a MIME type to further MIME types which expose
+    the same data.  An empty mapping of contents clears the clipboard.
     """
-    yield write_sequence(primary=primary)
-    encoded = base64.b64encode(data)
-    for offset in range(0, len(encoded), CHUNK_SIZE):
-        yield wdata_sequence(mime, encoded[offset : offset + CHUNK_SIZE])
-    yield wdata_end_sequence()
+    yield _packet("write", primary=primary)
+    for mime, data in contents.items():
+        encoded = base64.b64encode(data)
+        for offset in range(0, len(encoded), CHUNK_SIZE):
+            chunk = encoded[offset : offset + CHUNK_SIZE]
+            yield _packet("wdata", mime=mime, payload=chunk)
+    for target, names in (aliases or {}).items():
+        payload = base64.b64encode(" ".join(names).encode())
+        yield _packet("walias", mime=target, payload=payload)
+    yield _packet("wdata")
 
 
-def _meta(kind: bytes, primary: bool) -> bytes:
-    meta = kind
+def read_sequence(
+    mime_types: Sequence[str],
+    *,
+    primary: bool = False,
+) -> bytes:
+    """Build an OSC 5522 read request."""
+    payload = base64.b64encode(" ".join(mime_types).encode())
+    return _packet("read", primary=primary, payload=payload)
+
+
+def _packet(
+    type_: str,
+    *,
+    mime: str | None = None,
+    primary: bool = False,
+    payload: bytes | None = None,
+) -> bytes:
+    meta = [b"type=" + type_.encode()]
+    if mime is not None:
+        meta.append(b"mime=" + _b64(mime))
     if primary:
-        meta += b":loc=primary"
-    return meta
+        meta.append(b"loc=primary")
+    sequence = OSC + b"5522;" + b":".join(meta)
+    if payload is not None:
+        sequence += b";" + payload
+    return sequence + ST
+
+
+def _b64(value: str) -> bytes:
+    return base64.b64encode(value.encode())

@@ -10,7 +10,7 @@ import contextlib
 import enum
 import logging
 import re
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from dataclasses import dataclass
 
 from oscclip import graphics, kitty, osc52
@@ -106,20 +106,55 @@ def copy(
     settings: Settings = DEFAULT_SETTINGS,
     *,
     mime: str = "auto",
+    aliases: Sequence[str] = (),
 ) -> None:
     """Copy data to the system clipboard.
 
     With the special MIME type "auto", the type is sniffed from the data.
+    aliases are further MIME types which expose the same data (kitty
+    protocol only).
     """
-    tty = _select(term, settings)
     if mime == "auto":
         mime = sniff_mime(data)
         logger.debug("sniffed MIME type: %s", mime)
+    copy_many(term, {mime: data}, settings, aliases={mime: aliases} if aliases else None)
+
+
+def copy_many(
+    term: Terminal,
+    contents: Mapping[str, bytes],
+    settings: Settings = DEFAULT_SETTINGS,
+    *,
+    aliases: Mapping[str, Sequence[str]] | None = None,
+) -> None:
+    """Copy data in several MIME types at once, e.g. rich text and plain text.
+
+    contents maps MIME types to their data; aliases map a MIME type of
+    contents to further MIME types which expose the same data.  OSC 52 only
+    supports plain text: without the kitty protocol, only the text/plain
+    data is copied.
+    """
+    if not contents:
+        raise ValueError("contents must not be empty")
+    if unknown := set(aliases or {}) - set(contents):
+        raise ClipboardError(f"alias targets are not copied: {', '.join(sorted(unknown))}")
+    tty = _select(term, settings)
     if _use_kitty(term, tty, settings):
-        kitty.write(tty, data, mime=mime, primary=settings.primary, timeout=settings.timeout)
-    else:
-        _require_plain_text([mime])
-        osc52.copy(tty, data, primary=settings.primary)
+        kitty.write(
+            tty,
+            contents,
+            aliases=aliases,
+            primary=settings.primary,
+            timeout=settings.timeout,
+        )
+        return
+    if "text/plain" not in contents:
+        raise ClipboardError(
+            "MIME types other than text/plain require the kitty clipboard protocol"
+        )
+    if dropped := sorted(set(contents) - {"text/plain"}):
+        logger.debug("OSC 52 only supports text/plain; not copying %s", ", ".join(dropped))
+    osc52.copy(tty, contents["text/plain"], primary=settings.primary)
 
 
 def paste(
@@ -128,18 +163,17 @@ def paste(
     *,
     mimes: Sequence[str] = ("text/plain",),
 ) -> ClipboardContent:
-    """Read data from the system clipboard."""
+    """Read data from the system clipboard.
+
+    The first of the given MIME types which is available is returned.
+    """
     tty = _select(term, settings)
     if _use_kitty(term, tty, settings):
         data = kitty.read(tty, mimes, primary=settings.primary, timeout=settings.timeout)
-        for mime in mimes:
-            if mime in data:
-                return ClipboardContent(mime=mime, data=data[mime])
+        if any(mime in data for mime in mimes):
+            return _first_available(data, mimes, [])
         available = kitty.list_mime(tty, primary=settings.primary, timeout=settings.timeout)
-        message = "none of the requested MIME types are available on the clipboard"
-        if available:
-            message += f"; the clipboard contains: {', '.join(available)}"
-        raise ClipboardError(message)
+        return _first_available(data, mimes, available)
     _require_plain_text(mimes)
     try:
         response = osc52.query(tty, primary=settings.primary, timeout=settings.timeout)
@@ -148,6 +182,18 @@ def paste(
             raise ClipboardTimeoutError(f"{e}{_get_clipboard_hint()}") from e
         raise
     return ClipboardContent(mime="text/plain", data=response.data)
+
+
+def _first_available(
+    data: Mapping[str, bytes], mimes: Sequence[str], available: Sequence[str]
+) -> ClipboardContent:
+    for mime in mimes:
+        if mime in data:
+            return ClipboardContent(mime=mime, data=data[mime])
+    message = "none of the requested MIME types are available on the clipboard"
+    if available:
+        message += f"; the clipboard contains: {', '.join(available)}"
+    raise ClipboardError(message)
 
 
 def paste_image(term: Terminal, settings: Settings = DEFAULT_SETTINGS) -> None:
@@ -172,9 +218,9 @@ def clear(term: Terminal, settings: Settings = DEFAULT_SETTINGS) -> None:
     """Clear the system clipboard."""
     tty = _select(term, settings)
     if _use_kitty(term, tty, settings):
-        # The kitty protocol has no dedicated clear operation; writing an
-        # empty payload clears the clipboard.
-        kitty.write(tty, b"", primary=settings.primary, timeout=settings.timeout)
+        # The kitty protocol has no dedicated clear operation; writing no
+        # data clears the clipboard.
+        kitty.write(tty, {}, primary=settings.primary, timeout=settings.timeout)
     else:
         osc52.clear(tty, primary=settings.primary)
 
@@ -208,10 +254,20 @@ class Clipboard:
         with RawTerminal() as term:
             yield term
 
-    def copy(self, data: bytes, *, mime: str = "auto") -> None:
+    def copy(self, data: bytes, *, mime: str = "auto", aliases: Sequence[str] = ()) -> None:
         """Copy data to the system clipboard; see copy()."""
         with self._open() as term:
-            copy(term, data, self.settings, mime=mime)
+            copy(term, data, self.settings, mime=mime, aliases=aliases)
+
+    def copy_many(
+        self,
+        contents: Mapping[str, bytes],
+        *,
+        aliases: Mapping[str, Sequence[str]] | None = None,
+    ) -> None:
+        """Copy data in several MIME types at once; see copy_many()."""
+        with self._open() as term:
+            copy_many(term, contents, self.settings, aliases=aliases)
 
     def paste(self, *, mimes: Sequence[str] = ("text/plain",)) -> ClipboardContent:
         """Read data from the system clipboard; see paste()."""

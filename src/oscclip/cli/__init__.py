@@ -97,6 +97,14 @@ def settings_from_args(args: argparse.Namespace) -> Settings:
     )
 
 
+def key_value(value: str) -> tuple[str, str]:
+    """Parse a KEY=VALUE command line argument."""
+    key, sep, rest = value.partition("=")
+    if not (key and sep and rest):
+        raise argparse.ArgumentTypeError(f"expected KEY=VALUE, got {value!r}")
+    return key, rest
+
+
 def entrypoint(
     func: Callable[[Sequence[str] | None], int],
 ) -> Callable[[Sequence[str] | None], int]:

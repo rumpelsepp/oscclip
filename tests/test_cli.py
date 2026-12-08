@@ -97,7 +97,8 @@ def test_copy_stdin_image(
     png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + bytes(24)
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(png)))
     assert osc_copy.main([]) == 0
-    assert any(b"type=wdata:mime=" + b64(b"image/png") + b";" in entry for entry in tty.written)
+    wdata = b"type=wdata:mime=" + b64(b"image/png") + b";"
+    assert any(wdata in entry for entry in tty.written)
 
 
 def test_paste_osc52(

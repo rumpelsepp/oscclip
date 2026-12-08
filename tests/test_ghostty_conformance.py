@@ -72,32 +72,32 @@ def ghostty(libghostty: ctypes.CDLL) -> Iterator[GhosttyTerminalHarness]:
 
 
 def test_kitty_write_round_trip(ghostty: GhosttyTerminalHarness) -> None:
-    kitty.write(ghostty, TEXT, timeout=1.0)
+    kitty.write(ghostty, {"text/plain": TEXT}, timeout=1.0)
     assert ghostty.clipboard == {"text/plain": TEXT}
     assert ghostty.locations == [LOCATION_STANDARD]
 
 
 def test_kitty_write_primary_round_trip(ghostty: GhosttyTerminalHarness) -> None:
-    kitty.write(ghostty, TEXT, primary=True, timeout=1.0)
+    kitty.write(ghostty, {"text/plain": TEXT}, primary=True, timeout=1.0)
     assert ghostty.clipboard == {"text/plain": TEXT}
     assert ghostty.locations == [LOCATION_PRIMARY]
 
 
 def test_kitty_write_clears_the_clipboard(ghostty: GhosttyTerminalHarness) -> None:
-    kitty.write(ghostty, TEXT, timeout=1.0)
-    kitty.write(ghostty, b"", timeout=1.0)
+    kitty.write(ghostty, {"text/plain": TEXT}, timeout=1.0)
+    kitty.write(ghostty, {}, timeout=1.0)
     assert ghostty.clipboard == {}
 
 
 def test_kitty_write_denied(ghostty: GhosttyTerminalHarness) -> None:
     ghostty.deny_writes = True
     with pytest.raises(ClipboardDeniedError):
-        kitty.write(ghostty, TEXT, timeout=1.0)
+        kitty.write(ghostty, {"text/plain": TEXT}, timeout=1.0)
 
 
 @GHOSTTY_NUL_BUG
 def test_kitty_write_binary_round_trip(ghostty: GhosttyTerminalHarness) -> None:
-    kitty.write(ghostty, PNG, mime="image/png", timeout=1.0)
+    kitty.write(ghostty, {"image/png": PNG}, timeout=1.0)
     assert ghostty.clipboard == {"image/png": PNG}
 
 

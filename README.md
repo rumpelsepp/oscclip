@@ -51,6 +51,19 @@ $ osc-copy -m image/png < screenshot.png
 $ osc-paste -m image/png > screenshot.png
 ```
 
+**Copying several data types at once** (kitty protocol), e.g. rich text with a
+plain text fallback; terminals without the kitty protocol get the plain text:
+
+```
+$ osc-copy -f text/html=page.html -f text/plain=page.txt
+```
+
+**Offering data under further MIME types** (kitty protocol aliases)
+
+```
+$ osc-copy -a text/plain=UTF8_STRING "Foo"
+```
+
 **Listing the MIME types available on the clipboard** (kitty protocol)
 
 ```
@@ -94,6 +107,12 @@ clipboard = Clipboard(Settings(protocol=Protocol.AUTO, primary=False))
 clipboard.copy(b"Foo")
 content = clipboard.paste(mimes=["text/plain"])
 print(content.mime, content.data)
+
+# several MIME types at once, plus aliases (kitty protocol)
+clipboard.copy_many(
+    {"text/html": b"<b>Foo</b>", "text/plain": b"Foo"},
+    aliases={"text/plain": ["UTF8_STRING"]},
+)
 ```
 
 Pass `terminal=` to use your own terminal: any object implementing

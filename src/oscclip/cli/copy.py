@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections import defaultdict
 from collections.abc import Sequence
+from pathlib import Path
 
 from oscclip.cli import (
     add_bypass_arg,
@@ -17,10 +19,22 @@ from oscclip.cli import (
     add_verbose_arg,
     add_version_arg,
     configure_logging,
+    die,
     entrypoint,
+    key_value,
     settings_from_args,
 )
 from oscclip.clipboard import Clipboard
+from oscclip.sniff import sniff_mime
+
+EXAMPLES = """\
+examples:
+  echo foo | osc-copy                    copy text from stdin
+  osc-copy < image.png                   copy an image, the MIME type is detected
+  osc-copy -f text/html=page.html -f text/plain=page.txt
+                                         copy rich text with a plain text fallback
+  osc-copy -a text/plain=UTF8_STRING foo also offer the text as UTF8_STRING
+"""
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -28,11 +42,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="osc-copy",
         description="Copy data to the system clipboard via terminal escape sequences.",
+        epilog=EXAMPLES,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "text",
         nargs="?",
-        default="-",
         help="text to copy; '-' or no argument reads from stdin (default: '-')",
     )
     parser.add_argument("-c", "--clear", action="store_true", help="clear the clipboard and exit")
@@ -46,6 +61,26 @@ def build_parser() -> argparse.ArgumentParser:
         default="auto",
         help="MIME type of the data; 'auto' detects it (default: %(default)s)",
     )
+    parser.add_argument(
+        "-f",
+        "--file",
+        type=key_value,
+        action="append",
+        default=[],
+        metavar="MIME=PATH",
+        help="copy the file PATH ('-' for stdin) as MIME type; may be given multiple times "
+        "to copy several MIME types at once (kitty protocol)",
+    )
+    parser.add_argument(
+        "-a",
+        "--alias",
+        type=key_value,
+        action="append",
+        default=[],
+        metavar="MIME=ALIAS",
+        help="also offer the data of MIME type as ALIAS; may be given multiple times "
+        "(kitty protocol)",
+    )
     add_bypass_arg(parser)
     add_protocol_arg(parser)
     add_timeout_arg(parser)
@@ -54,31 +89,50 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def read_input(args: argparse.Namespace) -> bytes:
-    """Read the data to copy from stdin or the positional argument."""
-    if args.text == "-":
+def read_path(path: str) -> bytes:
+    """Read data from a file, or from stdin if path is '-'."""
+    if path == "-":
         return sys.stdin.buffer.read()
-    text: str = args.text
-    return text.encode()
+    try:
+        return Path(path).read_bytes()
+    except OSError as e:
+        die(f"cannot read {path}: {e.strerror}")
 
 
-def copy(args: argparse.Namespace) -> int:
-    """Copy data to the system clipboard."""
-    data = b"" if args.clear else read_input(args)
+def read_contents(args: argparse.Namespace, parser: argparse.ArgumentParser) -> dict[str, bytes]:
+    """Read the data to copy, keyed by MIME type."""
+    if args.file:
+        if args.text is not None:
+            parser.error("text cannot be combined with --file")
+        if args.mime != "auto":
+            parser.error("--mime cannot be combined with --file; use --file MIME=PATH")
+        contents = {mime: read_path(path) for mime, path in args.file}
+    else:
+        data = read_path("-") if args.text in (None, "-") else str(args.text).encode()
+        mime = sniff_mime(data) if args.mime == "auto" else args.mime
+        contents = {mime: data}
     if args.trim:
-        data = data.strip()
+        contents = {mime: data.strip() for mime, data in contents.items()}
+    return contents
 
+
+def copy(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    """Copy data to the system clipboard."""
     clipboard = Clipboard(settings_from_args(args))
     if args.clear:
         clipboard.clear()
-    else:
-        clipboard.copy(data, mime=args.mime)
+        return 0
+    aliases: defaultdict[str, list[str]] = defaultdict(list)
+    for mime, alias in args.alias:
+        aliases[mime].append(alias)
+    clipboard.copy_many(read_contents(args, parser), aliases=aliases or None)
     return 0
 
 
 @entrypoint
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point for osc-copy."""
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
     configure_logging(args.verbose)
-    return copy(args)
+    return copy(args, parser)

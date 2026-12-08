@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 
 from oscclip.errors import ClipboardTimeoutError
 from oscclip.kitty import build, parse
@@ -32,15 +32,23 @@ def supports(tty: Terminal, *, timeout: float) -> bool:
 
 def write(
     tty: Terminal,
-    data: bytes,
+    contents: Mapping[str, bytes],
     *,
-    mime: str = "text/plain",
+    aliases: Mapping[str, Sequence[str]] | None = None,
     primary: bool = False,
     timeout: float,
 ) -> None:
-    """Write data to the system clipboard and wait for the terminal's confirmation."""
-    sequences = list(build.write_sequences(data, mime=mime, primary=primary))
-    logger.debug("sending %d OSC 5522 sequences (%d bytes of data)", len(sequences), len(data))
+    """Write data to the system clipboard and wait for the terminal's confirmation.
+
+    contents maps MIME types to their data; an empty mapping clears the
+    clipboard.
+    """
+    sequences = list(build.write_sequences(contents, aliases=aliases, primary=primary))
+    logger.debug(
+        "sending %d OSC 5522 sequences (MIME types: %s)",
+        len(sequences),
+        ", ".join(contents) or "none",
+    )
     for sequence in sequences:
         tty.write(sequence)
     response = tty.read_until([parse.PACKET_RE], timeout)
