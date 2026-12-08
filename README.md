@@ -100,6 +100,20 @@ Pass `terminal=` to use your own terminal: any object implementing
 `oscclip.Terminal` (`write()` and `read_until()`), e.g. an already opened
 `oscclip.RawTerminal`.  Failures raise subclasses of `oscclip.ClipboardError`.
 
+To only emit the escape sequences without any terminal handling, use
+`WriteOnlyTerminal`; it cannot read responses, so the protocol detection is
+skipped and OSC 52 is used:
+
+```python
+from oscclip import Clipboard, WriteOnlyTerminal
+
+Clipboard(terminal=WriteOnlyTerminal()).copy(b"Foo")  # writes to stdout
+```
+
+This works for `copy()` and `clear()`; operations that need a response
+from the terminal (`paste()`, `list_mime()`, `paste_image()` and anything
+with `Protocol.KITTY`) raise `oscclip.ClipboardError`.
+
 The public API is what `oscclip` exports in `__all__`; the submodules are
 internal.  `tests/test_api.py` guards it against incompatible changes.
 

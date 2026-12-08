@@ -11,10 +11,14 @@ purpose, together with a version bump.  Only top-level names are used here.
 
 from __future__ import annotations
 
+import base64
 import dataclasses
 import inspect
+import io
 import re
 from collections.abc import Callable, Sequence
+
+import pytest
 
 import oscclip
 
@@ -40,6 +44,7 @@ def test_exports() -> None:
         "RawTerminal",
         "Settings",
         "Terminal",
+        "WriteOnlyTerminal",
         "clear",
         "copy",
         "list_mime",
@@ -138,3 +143,51 @@ def test_custom_terminal() -> None:
     # Annotated so that mypy and ty check the structural Terminal protocol.
     terminal: oscclip.Terminal = CustomTerminal()
     oscclip.Clipboard(terminal=terminal).copy(b"Foo")
+
+
+def test_write_only_terminal_signature() -> None:
+    assert params(oscclip.WriteOnlyTerminal.__init__) == [
+        ("self", POS, REQUIRED),
+        ("stream", POS, None),
+    ]
+
+
+def test_write_only_terminal() -> None:
+    stream = io.BytesIO()
+    clipboard = oscclip.Clipboard(
+        oscclip.Settings(protocol=oscclip.Protocol.OSC52),
+        terminal=oscclip.WriteOnlyTerminal(stream),
+    )
+    clipboard.copy(b"Foo")
+    assert stream.getvalue() == b"\x1b]52;c;" + base64.b64encode(b"Foo") + b"\x07"
+    stream.seek(0)
+    stream.truncate()
+    clipboard.clear()
+    assert stream.getvalue() == b"\x1b]52;c;!\x07"
+
+
+def test_write_only_terminal_auto_uses_osc52() -> None:
+    stream = io.BytesIO()
+    oscclip.Clipboard(terminal=oscclip.WriteOnlyTerminal(stream)).copy(b"Foo")
+    assert stream.getvalue() == b"\x1b]52;c;" + base64.b64encode(b"Foo") + b"\x07"
+
+
+@pytest.mark.parametrize("protocol", list(oscclip.Protocol))
+@pytest.mark.parametrize("operation", ["paste", "paste_image", "list_mime"])
+def test_write_only_terminal_cannot_read(protocol: oscclip.Protocol, operation: str) -> None:
+    clipboard = oscclip.Clipboard(
+        oscclip.Settings(protocol=protocol), terminal=oscclip.WriteOnlyTerminal(io.BytesIO())
+    )
+    # list_mime with OSC 52 already fails before reading.
+    with pytest.raises(oscclip.ClipboardError, match=r"cannot read|requires the kitty") as exc_info:
+        getattr(clipboard, operation)()
+    assert type(exc_info.value) is oscclip.ClipboardError
+
+
+def test_write_only_terminal_kitty_copy_fails() -> None:
+    clipboard = oscclip.Clipboard(
+        oscclip.Settings(protocol=oscclip.Protocol.KITTY),
+        terminal=oscclip.WriteOnlyTerminal(io.BytesIO()),
+    )
+    with pytest.raises(oscclip.ClipboardError, match="cannot read"):
+        clipboard.copy(b"Foo")

@@ -27,7 +27,7 @@ from oscclip.errors import (
     ClipboardProtocolError,
     ClipboardTimeoutError,
 )
-from oscclip.term import RawTerminal, Terminal
+from oscclip.term import RawTerminal, Terminal, WriteOnlyTerminal
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
@@ -42,6 +42,7 @@ __all__ = [
     "RawTerminal",
     "Settings",
     "Terminal",
+    "WriteOnlyTerminal",
     "clear",
     "copy",
     "list_mime",

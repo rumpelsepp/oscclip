@@ -17,7 +17,7 @@ from oscclip import graphics, kitty, osc52
 from oscclip.errors import ClipboardError, ClipboardTimeoutError
 from oscclip.mux import in_tmux, wrap_passthrough
 from oscclip.sniff import sniff_mime
-from oscclip.term import RawTerminal, Terminal
+from oscclip.term import RawTerminal, Terminal, WriteOnlyTerminal
 
 logger = logging.getLogger(__name__)
 
@@ -76,8 +76,11 @@ def _select(term: Terminal, settings: Settings) -> Terminal:
     return _Passthrough(term) if settings.bypass else term
 
 
-def _use_kitty(tty: Terminal, settings: Settings) -> bool:
+def _use_kitty(term: Terminal, tty: Terminal, settings: Settings) -> bool:
     if settings.protocol is Protocol.OSC52:
+        return False
+    # A write-only terminal cannot answer the detection query.
+    if settings.protocol is Protocol.AUTO and isinstance(term, WriteOnlyTerminal):
         return False
     supported = kitty.supports(tty, timeout=DETECT_TIMEOUT)
     if not supported and settings.protocol is Protocol.KITTY:
@@ -112,7 +115,7 @@ def copy(
     if mime == "auto":
         mime = sniff_mime(data)
         logger.debug("sniffed MIME type: %s", mime)
-    if _use_kitty(tty, settings):
+    if _use_kitty(term, tty, settings):
         kitty.write(tty, data, mime=mime, primary=settings.primary, timeout=settings.timeout)
     else:
         _require_plain_text([mime])
@@ -127,7 +130,7 @@ def paste(
 ) -> ClipboardContent:
     """Read data from the system clipboard."""
     tty = _select(term, settings)
-    if _use_kitty(tty, settings):
+    if _use_kitty(term, tty, settings):
         data = kitty.read(tty, mimes, primary=settings.primary, timeout=settings.timeout)
         for mime in mimes:
             if mime in data:
@@ -168,7 +171,7 @@ def paste_image(term: Terminal, settings: Settings = DEFAULT_SETTINGS) -> None:
 def clear(term: Terminal, settings: Settings = DEFAULT_SETTINGS) -> None:
     """Clear the system clipboard."""
     tty = _select(term, settings)
-    if _use_kitty(tty, settings):
+    if _use_kitty(term, tty, settings):
         # The kitty protocol has no dedicated clear operation; writing an
         # empty payload clears the clipboard.
         kitty.write(tty, b"", primary=settings.primary, timeout=settings.timeout)

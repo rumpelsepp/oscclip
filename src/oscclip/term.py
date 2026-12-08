@@ -11,11 +11,14 @@ import os
 import re
 import select
 import selectors
+import sys
 import termios
 import time
 import tty as tty_module
 from collections.abc import Sequence
-from typing import Any, Protocol, Self
+from typing import IO, Any, Protocol, Self
+
+from oscclip.errors import ClipboardError
 
 _READ_CHUNK_SIZE = 4096
 
@@ -34,6 +37,29 @@ class Terminal(Protocol):
     def read_until(
         self, patterns: Sequence[re.Pattern[bytes]], timeout: float
     ) -> re.Match[bytes] | None: ...
+
+
+class WriteOnlyTerminal:
+    """A terminal which only emits escape sequences to a binary stream.
+
+    No terminal handling takes place and responses cannot be read: this
+    suffices to copy or clear the clipboard via OSC 52.  Operations which
+    need a response from the terminal raise a ClipboardError.
+    """
+
+    def __init__(self, stream: IO[bytes] | None = None) -> None:
+        self._stream = sys.stdout.buffer if stream is None else stream
+
+    def write(self, data: bytes) -> None:
+        """Write data to the stream and flush it."""
+        self._stream.write(data)
+        self._stream.flush()
+
+    def read_until(
+        self, patterns: Sequence[re.Pattern[bytes]], timeout: float
+    ) -> re.Match[bytes] | None:
+        """Raise ClipboardError; responses cannot be read."""
+        raise ClipboardError("WriteOnlyTerminal cannot read responses from the terminal")
 
 
 class RawTerminal:
