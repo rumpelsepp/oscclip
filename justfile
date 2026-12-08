@@ -5,7 +5,7 @@
 # Project tasks for oscclip.
 # Run `just --list` to see all available tasks.
 
-default: lint typecheck test
+default: lint typecheck test e2e
 
 # Install the development environment.
 sync:
@@ -33,6 +33,11 @@ typecheck:
 # Run the test suite.
 test:
     uv run pytest
+
+# Run the end to end tests of the command line tools against a fake
+# terminal (tests/e2e/faketerm.py); requires bats.
+e2e:
+    uv run bats tests/e2e
 
 # Run the property-based tests (tests/test_properties.py) with the extended
 # hypothesis "fuzz" profile (more examples, longer deadline).

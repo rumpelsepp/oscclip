@@ -24,3 +24,7 @@ jobs:
         run: uv run just typecheck
       - name: Run tests
         run: uv run just test
+      - name: Install bats
+        run: sudo apt-get install -y bats
+      - name: Run end to end tests
+        run: uv run just e2e

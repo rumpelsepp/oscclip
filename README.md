@@ -178,8 +178,14 @@ are defined in the [justfile](justfile).
 $ git clone https://github.com/rumpelsepp/oscclip
 $ cd oscclip
 $ uv sync
-$ just            # lint + typecheck + test
+$ just            # lint + typecheck + test + e2e
 ```
+
+`just e2e` runs end to end tests of `osc-copy` and `osc-paste` with
+[bats](https://github.com/bats-core/bats-core).  The tools run in a fake
+terminal emulator ([tests/e2e/faketerm.py](tests/e2e/faketerm.py)) on a
+pseudo terminal, which implements the terminal side of both protocols;
+nothing is written to the real terminal.
 
 Run `just --list` to see all tasks.
 
