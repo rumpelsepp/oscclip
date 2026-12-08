@@ -74,13 +74,13 @@ def test_copy_clear(fake_term: Callable[..., FakeTty]) -> None:
 def test_copy_kitty(fake_term: Callable[..., FakeTty]) -> None:
     tty = fake_term(DECRPM_SUPPORTED + write_done())
     assert osc_copy.main(["hello"]) == 0
-    assert b"\x1b]5522;type=write" + ST in tty.written
+    assert b"\x1b]5522;type=write:id=test" + ST in tty.written
 
 
 def test_copy_kitty_mime(fake_term: Callable[..., FakeTty]) -> None:
     tty = fake_term(DECRPM_SUPPORTED + write_done())
     assert osc_copy.main(["-m", "image/png", "binary-ish"]) == 0
-    assert b"type=wdata:mime=" + b64(b"image/png") + b";" in tty.written[2]
+    assert b"type=wdata:mime=" + b64(b"image/png") + b":id=test;" in tty.written[2]
 
 
 def test_copy_kitty_explicit_unsupported(fake_term: Callable[..., FakeTty]) -> None:
@@ -97,7 +97,7 @@ def test_copy_stdin_image(
     png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + bytes(24)
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(png)))
     assert osc_copy.main([]) == 0
-    wdata = b"type=wdata:mime=" + b64(b"image/png") + b";"
+    wdata = b"type=wdata:mime=" + b64(b"image/png") + b":id=test;"
     assert any(wdata in entry for entry in tty.written)
 
 

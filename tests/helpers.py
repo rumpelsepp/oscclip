@@ -13,6 +13,9 @@ from oscclip.sequences import ST
 #: DECRPM response indicating kitty clipboard protocol support.
 DECRPM_SUPPORTED = b"\x1b[?5522;1$y"
 
+#: The OSC 5522 request id used by the test suite (see conftest.py).
+REQUEST_ID = "test"
+
 
 def b64(data: bytes) -> bytes:
     return base64.b64encode(data)
@@ -26,21 +29,25 @@ def packet(meta: str, payload: bytes = b"") -> bytes:
     return result + ST
 
 
-def read_ok() -> bytes:
-    return packet("type=read:status=OK")
+def _id(request_id: str | None) -> str:
+    return "" if request_id is None else f":id={request_id}"
 
 
-def read_data(mime: str, data: bytes) -> bytes:
-    meta = f"type=read:status=DATA:mime={b64(mime.encode()).decode()}"
+def read_ok(request_id: str | None = REQUEST_ID, *, extra: str = "") -> bytes:
+    return packet(f"type=read:status=OK{_id(request_id)}{extra}")
+
+
+def read_data(mime: str, data: bytes, request_id: str | None = REQUEST_ID) -> bytes:
+    meta = f"type=read:status=DATA:mime={b64(mime.encode()).decode()}{_id(request_id)}"
     return packet(meta, b64(data))
 
 
-def read_done() -> bytes:
-    return packet("type=read:status=DONE")
+def read_done(request_id: str | None = REQUEST_ID) -> bytes:
+    return packet(f"type=read:status=DONE{_id(request_id)}")
 
 
-def write_done() -> bytes:
-    return packet("type=write:status=DONE")
+def write_done(request_id: str | None = REQUEST_ID) -> bytes:
+    return packet(f"type=write:status=DONE{_id(request_id)}")
 
 
 def png_bytes(width: int, height: int) -> bytes:

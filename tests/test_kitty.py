@@ -45,7 +45,7 @@ def test_supports_no_response(make_tty: Callable[..., FakeTty]) -> None:
 def test_write_primary(make_tty: Callable[..., FakeTty]) -> None:
     tty = make_tty(write_done())
     kitty.write(tty, {"text/plain": b"x"}, primary=True, timeout=0.1)
-    assert tty.written[0] == b"\x1b]5522;type=write:loc=primary" + ST
+    assert tty.written[0] == b"\x1b]5522;type=write:loc=primary:id=test" + ST
 
 
 def test_write_chunking(make_tty: Callable[..., FakeTty]) -> None:
@@ -68,20 +68,20 @@ def test_write_empty_data(make_tty: Callable[..., FakeTty]) -> None:
     tty = make_tty(write_done())
     kitty.write(tty, {}, timeout=0.1)
     assert tty.written == [
-        b"\x1b]5522;type=write" + ST,
-        b"\x1b]5522;type=wdata" + ST,
+        b"\x1b]5522;type=write:id=test" + ST,
+        b"\x1b]5522;type=wdata:id=test" + ST,
     ]
 
 
 def test_write_permission_denied(make_tty: Callable[..., FakeTty]) -> None:
-    tty = make_tty(packet("type=write:status=EPERM"))
+    tty = make_tty(packet("type=write:status=EPERM:id=test"))
     with pytest.raises(ClipboardDeniedError):
         kitty.write(tty, {"text/plain": b"x"}, timeout=0.1)
 
 
 @pytest.mark.parametrize("status", ["EIO", "EINVAL", "ENOSYS", "EBUSY", "EFBIG"])
 def test_write_errors(make_tty: Callable[..., FakeTty], status: str) -> None:
-    tty = make_tty(packet(f"type=write:status={status}"))
+    tty = make_tty(packet(f"type=write:status={status}:id=test"))
     with pytest.raises(ClipboardProtocolError):
         kitty.write(tty, {"text/plain": b"x"}, timeout=0.1)
 
@@ -99,7 +99,7 @@ def test_read(make_tty: Callable[..., FakeTty]) -> None:
 
 
 def test_read_permission_denied(make_tty: Callable[..., FakeTty]) -> None:
-    tty = make_tty(packet("type=read:status=EPERM"))
+    tty = make_tty(packet("type=read:status=EPERM:id=test"))
     with pytest.raises(ClipboardDeniedError):
         kitty.read(tty, ["text/plain"], timeout=0.1)
 
@@ -245,7 +245,7 @@ def test_read_packets_incomplete() -> None:
         parse.read_packets([_packet("read", status="OK")])
 
 
-# --- multiple MIME types and aliases ---
+# --- multiple MIME types, aliases and request ids ---
 
 
 def test_write_sequences_multiple_mimes_and_aliases() -> None:
@@ -253,21 +253,46 @@ def test_write_sequences_multiple_mimes_and_aliases() -> None:
         build.write_sequences(
             {"text/html": b"<b>x</b>", "text/plain": b"x"},
             aliases={"text/plain": ["UTF8_STRING", "STRING"]},
+            request_id="r1",
         )
     )
     assert sequences == [
-        b"\x1b]5522;type=write" + ST,
-        b"\x1b]5522;type=wdata:mime=" + b64(b"text/html") + b";" + b64(b"<b>x</b>") + ST,
-        b"\x1b]5522;type=wdata:mime=" + b64(b"text/plain") + b";" + b64(b"x") + ST,
+        b"\x1b]5522;type=write:id=r1" + ST,
+        b"\x1b]5522;type=wdata:mime=" + b64(b"text/html") + b":id=r1;" + b64(b"<b>x</b>") + ST,
+        b"\x1b]5522;type=wdata:mime=" + b64(b"text/plain") + b":id=r1;" + b64(b"x") + ST,
         b"\x1b]5522;type=walias:mime="
         + b64(b"text/plain")
-        + b";"
+        + b":id=r1;"
         + b64(b"UTF8_STRING STRING")
         + ST,
-        b"\x1b]5522;type=wdata" + ST,
+        b"\x1b]5522;type=wdata:id=r1" + ST,
     ]
 
 
 def test_read_sequence_primary() -> None:
-    sequence = build.read_sequence(["text/plain"], primary=True)
-    assert sequence == b"\x1b]5522;type=read:loc=primary;" + b64(b"text/plain") + ST
+    sequence = build.read_sequence(["text/plain"], primary=True, request_id="r1")
+    assert sequence == b"\x1b]5522;type=read:loc=primary:id=r1;" + b64(b"text/plain") + ST
+
+
+def test_read_skips_packets_of_other_requests(make_tty: Callable[..., FakeTty]) -> None:
+    responses = (
+        read_ok("other")
+        + read_data("text/plain", b"foreign", "other")
+        + read_data("text/plain", b"no id", None)
+        + read_ok()
+        + read_data("text/plain", b"hello")
+        + read_done()
+    )
+    tty = make_tty(responses)
+    assert kitty.read(tty, ["text/plain"], timeout=0.1) == {"text/plain": b"hello"}
+
+
+def test_write_skips_packets_of_other_requests(make_tty: Callable[..., FakeTty]) -> None:
+    tty = make_tty(packet("type=write:status=EPERM:id=other") + write_done())
+    kitty.write(tty, {"text/plain": b"x"}, timeout=0.1)
+
+
+def test_read_without_id_times_out(make_tty: Callable[..., FakeTty]) -> None:
+    tty = make_tty(read_ok(None) + read_data("text/plain", b"x", None) + read_done(None))
+    with pytest.raises(ClipboardTimeoutError):
+        kitty.read(tty, ["text/plain"], timeout=0.1)

@@ -43,6 +43,7 @@ class Packet:
     status: str = ""
     mime: str = ""
     payload: bytes = b""
+    id: str = ""
 
 
 def parse_decrpm(match: re.Match[bytes]) -> bool:
@@ -62,6 +63,7 @@ def parse_packet(match: re.Match[bytes]) -> Packet:
         status=metadata.get("status", ""),
         mime=metadata.get("mime", ""),
         payload=encoding.decode_bytes(match.group(2) or b""),
+        id=metadata.get("id", ""),
     )
 
 

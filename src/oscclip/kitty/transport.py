@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import logging
+import secrets
+import time
 from collections.abc import Iterator, Mapping, Sequence
 
 from oscclip.errors import ClipboardTimeoutError
@@ -15,6 +17,11 @@ from oscclip.kitty.parse import Packet
 from oscclip.term import Terminal
 
 logger = logging.getLogger(__name__)
+
+
+def new_request_id() -> str:
+    """Return a random id which the terminal echoes in all responses to a request."""
+    return secrets.token_hex(8)
 
 
 def supports(tty: Terminal, *, timeout: float) -> bool:
@@ -43,7 +50,10 @@ def write(
     contents maps MIME types to their data; an empty mapping clears the
     clipboard.
     """
-    sequences = list(build.write_sequences(contents, aliases=aliases, primary=primary))
+    request_id = new_request_id()
+    sequences = list(
+        build.write_sequences(contents, aliases=aliases, primary=primary, request_id=request_id)
+    )
     logger.debug(
         "sending %d OSC 5522 sequences (MIME types: %s)",
         len(sequences),
@@ -51,11 +61,9 @@ def write(
     )
     for sequence in sequences:
         tty.write(sequence)
-    response = tty.read_until([parse.PACKET_RE], timeout)
-    if response is None:
-        raise ClipboardTimeoutError("the terminal did not confirm the clipboard write request")
+    packet = next(_packets(tty, request_id, timeout, "confirm the clipboard write request"))
     logger.debug("received write response")
-    parse.check_write_response(parse.parse_packet(response))
+    parse.check_write_response(packet)
 
 
 def read(
@@ -67,8 +75,11 @@ def read(
 ) -> dict[str, bytes]:
     """Read the given MIME types from the system clipboard."""
     logger.debug("reading MIME types from the clipboard: %s", ", ".join(mime_types))
-    tty.write(build.read_sequence(mime_types, primary=primary))
-    return parse.read_packets(_packets(tty, timeout))
+    request_id = new_request_id()
+    tty.write(build.read_sequence(mime_types, primary=primary, request_id=request_id))
+    return parse.read_packets(
+        _packets(tty, request_id, timeout, "respond to the clipboard read request")
+    )
 
 
 def list_mime(tty: Terminal, *, primary: bool = False, timeout: float) -> list[str]:
@@ -78,20 +89,30 @@ def list_mime(tty: Terminal, *, primary: bool = False, timeout: float) -> list[s
     return result.get(build.LIST_MIME, b"").decode(errors="replace").split()
 
 
-def _packets(tty: Terminal, timeout: float) -> Iterator[Packet]:
-    """Iterate packets as they arrive on the terminal."""
+def _packets(tty: Terminal, request_id: str, timeout: float, action: str) -> Iterator[Packet]:
+    """Iterate the packets which belong to a request as they arrive.
+
+    Packets with another id, or without one, do not answer this request
+    and are skipped.
+    Raises ClipboardTimeoutError if no matching packet arrives in time.
+    """
+    deadline = time.monotonic() + timeout
     while True:
-        response = tty.read_until([parse.PACKET_RE], timeout)
+        remaining = deadline - time.monotonic()
+        response = None if remaining <= 0 else tty.read_until([parse.PACKET_RE], remaining)
         if response is None:
-            raise ClipboardTimeoutError(
-                "the terminal did not respond to the clipboard read request"
-            )
+            raise ClipboardTimeoutError(f"the terminal did not {action}")
         packet = parse.parse_packet(response)
         logger.debug(
-            "received packet type=%s status=%s mime=%s payload=%d bytes",
+            "received packet type=%s status=%s mime=%s id=%s payload=%d bytes",
             packet.type,
             packet.status,
             packet.mime,
+            packet.id,
             len(packet.payload),
         )
+        if packet.id != request_id:
+            logger.debug("skipping packet which does not belong to the request")
+            continue
+        deadline = time.monotonic() + timeout
         yield packet

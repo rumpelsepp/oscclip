@@ -29,7 +29,7 @@ def test_copy_kitty_auto(make_tty: Callable[..., FakeTty]) -> None:
     tty = make_tty(DECRPM_SUPPORTED + write_done())
     clipboard.copy(tty, b"data")
     assert tty.written[0] == b"\x1b[?5522$p"
-    assert tty.written[1] == b"\x1b]5522;type=write" + ST
+    assert tty.written[1] == b"\x1b]5522;type=write:id=test" + ST
 
 
 def test_copy_osc52_fallback(make_tty: Callable[..., FakeTty]) -> None:
@@ -48,14 +48,14 @@ def test_copy_osc52_explicit(make_tty: Callable[..., FakeTty]) -> None:
 def test_copy_kitty_mime(make_tty: Callable[..., FakeTty]) -> None:
     tty = make_tty(DECRPM_SUPPORTED + write_done())
     clipboard.copy(tty, b"\x89PNG\r\n\x1a\ndata", mime="image/png")
-    wdata = b"type=wdata:mime=" + b64(b"image/png") + b";"
+    wdata = b"type=wdata:mime=" + b64(b"image/png") + b":id=test;"
     assert any(wdata in entry for entry in tty.written)
 
 
 def test_copy_auto_sniffs_image(make_tty: Callable[..., FakeTty]) -> None:
     tty = make_tty(DECRPM_SUPPORTED + write_done())
     clipboard.copy(tty, b"\x89PNG\r\n\x1a\ndata")
-    wdata = b"type=wdata:mime=" + b64(b"image/png") + b";"
+    wdata = b"type=wdata:mime=" + b64(b"image/png") + b":id=test;"
     assert any(wdata in entry for entry in tty.written)
 
 
@@ -166,8 +166,8 @@ def test_clear_kitty(make_tty: Callable[..., FakeTty]) -> None:
     clipboard.clear(tty)
     expected = [
         b"\x1b[?5522$p",
-        b"\x1b]5522;type=write" + ST,
-        b"\x1b]5522;type=wdata" + ST,
+        b"\x1b]5522;type=write:id=test" + ST,
+        b"\x1b]5522;type=wdata:id=test" + ST,
     ]
     assert tty.written == expected
 
@@ -281,7 +281,7 @@ def test_client_paste(make_tty: Callable[..., FakeTty]) -> None:
 def test_copy_aliases(make_tty: Callable[..., FakeTty]) -> None:
     tty = make_tty(DECRPM_SUPPORTED + write_done())
     clipboard.copy(tty, b"x", mime="text/plain", aliases=["UTF8_STRING"])
-    alias = b"type=walias:mime=" + b64(b"text/plain") + b";" + b64(b"UTF8_STRING")
+    alias = b"type=walias:mime=" + b64(b"text/plain") + b":id=test;" + b64(b"UTF8_STRING")
     assert any(alias in entry for entry in tty.written)
 
 

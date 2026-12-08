@@ -31,6 +31,7 @@ def write_sequences(
     *,
     aliases: Mapping[str, Sequence[str]] | None = None,
     primary: bool = False,
+    request_id: str | None = None,
 ) -> Iterator[bytes]:
     """Yield all sequences of a clipboard write request.
 
@@ -39,26 +40,27 @@ def write_sequences(
     valid base64.  Aliases map a MIME type to further MIME types which expose
     the same data.  An empty mapping of contents clears the clipboard.
     """
-    yield _packet("write", primary=primary)
+    yield _packet("write", primary=primary, request_id=request_id)
     for mime, data in contents.items():
         encoded = base64.b64encode(data)
         for offset in range(0, len(encoded), CHUNK_SIZE):
             chunk = encoded[offset : offset + CHUNK_SIZE]
-            yield _packet("wdata", mime=mime, payload=chunk)
+            yield _packet("wdata", mime=mime, request_id=request_id, payload=chunk)
     for target, names in (aliases or {}).items():
         payload = base64.b64encode(" ".join(names).encode())
-        yield _packet("walias", mime=target, payload=payload)
-    yield _packet("wdata")
+        yield _packet("walias", mime=target, request_id=request_id, payload=payload)
+    yield _packet("wdata", request_id=request_id)
 
 
 def read_sequence(
     mime_types: Sequence[str],
     *,
     primary: bool = False,
+    request_id: str | None = None,
 ) -> bytes:
     """Build an OSC 5522 read request."""
     payload = base64.b64encode(" ".join(mime_types).encode())
-    return _packet("read", primary=primary, payload=payload)
+    return _packet("read", primary=primary, request_id=request_id, payload=payload)
 
 
 def _packet(
@@ -66,6 +68,7 @@ def _packet(
     *,
     mime: str | None = None,
     primary: bool = False,
+    request_id: str | None = None,
     payload: bytes | None = None,
 ) -> bytes:
     meta = [b"type=" + type_.encode()]
@@ -73,6 +76,8 @@ def _packet(
         meta.append(b"mime=" + _b64(mime))
     if primary:
         meta.append(b"loc=primary")
+    if request_id is not None:
+        meta.append(b"id=" + request_id.encode())
     sequence = OSC + b"5522;" + b":".join(meta)
     if payload is not None:
         sequence += b";" + payload
