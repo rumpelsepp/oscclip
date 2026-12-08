@@ -96,9 +96,12 @@ content = clipboard.paste(mimes=["text/plain"])
 print(content.mime, content.data)
 ```
 
-Pass `terminal=` to use an already opened terminal (any object implementing
-`oscclip.Terminal`, e.g. `oscclip.RawTerminal`).  Failures raise subclasses
-of `oscclip.ClipboardError`.
+Pass `terminal=` to use your own terminal: any object implementing
+`oscclip.Terminal` (`write()` and `read_until()`), e.g. an already opened
+`oscclip.RawTerminal`.  Failures raise subclasses of `oscclip.ClipboardError`.
+
+The public API is what `oscclip` exports in `__all__`; the submodules are
+internal.  `tests/test_api.py` guards it against incompatible changes.
 
 ## Permissions
 

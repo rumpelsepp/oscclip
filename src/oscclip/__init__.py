@@ -2,7 +2,11 @@
 #
 # SPDX-License-Identifier: EUPL-1.2
 
-"""Utilities to access the system clipboard via terminal escape sequences."""
+"""Utilities to access the system clipboard via terminal escape sequences.
+
+The public API consists of the names exported in __all__; everything else,
+including the submodules, is internal and may change without notice.
+"""
 
 import logging
 
