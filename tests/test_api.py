@@ -71,6 +71,8 @@ def test_settings() -> None:
         "bypass": False,
         "protocol": oscclip.Protocol.AUTO,
         "timeout": 10.0,
+        "name": None,
+        "password": None,
     }
     assert oscclip.Settings.__dataclass_params__.frozen  # type: ignore[attr-defined]
 

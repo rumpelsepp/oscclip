@@ -245,7 +245,9 @@ def test_read_packets_incomplete() -> None:
         parse.read_packets([_packet("read", status="OK")])
 
 
-# --- multiple MIME types, aliases and request ids ---
+# --- multiple MIME types, aliases, passwords and request ids ---
+
+AUTH = build.Auth(name="app", password="secret")
 
 
 def test_write_sequences_multiple_mimes_and_aliases() -> None:
@@ -253,11 +255,12 @@ def test_write_sequences_multiple_mimes_and_aliases() -> None:
         build.write_sequences(
             {"text/html": b"<b>x</b>", "text/plain": b"x"},
             aliases={"text/plain": ["UTF8_STRING", "STRING"]},
+            auth=AUTH,
             request_id="r1",
         )
     )
     assert sequences == [
-        b"\x1b]5522;type=write:id=r1" + ST,
+        b"\x1b]5522;type=write:id=r1:pw=" + b64(b"secret") + b":name=" + b64(b"app") + ST,
         b"\x1b]5522;type=wdata:mime=" + b64(b"text/html") + b":id=r1;" + b64(b"<b>x</b>") + ST,
         b"\x1b]5522;type=wdata:mime=" + b64(b"text/plain") + b":id=r1;" + b64(b"x") + ST,
         b"\x1b]5522;type=walias:mime="
@@ -269,9 +272,17 @@ def test_write_sequences_multiple_mimes_and_aliases() -> None:
     ]
 
 
-def test_read_sequence_primary() -> None:
-    sequence = build.read_sequence(["text/plain"], primary=True, request_id="r1")
-    assert sequence == b"\x1b]5522;type=read:loc=primary:id=r1;" + b64(b"text/plain") + ST
+def test_read_sequence_auth_and_primary() -> None:
+    sequence = build.read_sequence(["text/plain"], primary=True, auth=AUTH, request_id="r1")
+    assert sequence == (
+        b"\x1b]5522;type=read:loc=primary:id=r1:pw="
+        + b64(b"secret")
+        + b":name="
+        + b64(b"app")
+        + b";"
+        + b64(b"text/plain")
+        + ST
+    )
 
 
 def test_read_skips_packets_of_other_requests(make_tty: Callable[..., FakeTty]) -> None:

@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import functools
 import logging
+import os
 import sys
 from collections.abc import Callable, Sequence
 from importlib import metadata
@@ -87,13 +88,31 @@ def configure_logging(verbose: bool) -> None:
     )
 
 
+#: Environment variable with a password which avoids repeated permission prompts.
+PASSWORD_ENV = "OSCCLIP_PASSWORD"
+
+#: Name under which the command line tools identify themselves with a password.
+NAME = "oscclip"
+
+#: Help epilog shared by the command line tools.
+EPILOG = f"""\
+environment:
+  {PASSWORD_ENV}  password for the kitty clipboard protocol; once access is
+                    allowed, later requests with it are allowed without a
+                    permission prompt (e.g. export {PASSWORD_ENV}=$(uuidgen))
+"""
+
+
 def settings_from_args(args: argparse.Namespace) -> Settings:
     """Build clipboard settings from parsed command line arguments."""
+    password = os.environ.get(PASSWORD_ENV) or None
     return Settings(
         primary=args.primary,
         bypass=args.bypass,
         protocol=args.protocol,
         timeout=args.timeout,
+        name=NAME if password else None,
+        password=password,
     )
 
 

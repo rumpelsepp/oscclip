@@ -10,11 +10,13 @@ import contextlib
 import enum
 import logging
 import re
+import uuid
 from collections.abc import Generator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from oscclip import graphics, kitty, osc52
 from oscclip.errors import ClipboardError, ClipboardTimeoutError
+from oscclip.kitty import Auth
 from oscclip.mux import in_tmux, wrap_passthrough
 from oscclip.sniff import sniff_mime
 from oscclip.term import RawTerminal, Terminal, WriteOnlyTerminal
@@ -38,12 +40,20 @@ class Protocol(enum.StrEnum):
 
 @dataclass(frozen=True)
 class Settings:
-    """Settings shared by all clipboard operations."""
+    """Settings shared by all clipboard operations.
+
+    name and password identify the program to terminals implementing the
+    kitty clipboard protocol: once the user allowed access, later requests
+    with the same password are allowed without a permission prompt.  Both
+    are needed; a password without a name is ignored by terminals.
+    """
 
     primary: bool = False
     bypass: bool = False
     protocol: Protocol = Protocol.AUTO
     timeout: float = DEFAULT_TIMEOUT
+    name: str | None = None
+    password: str | None = None
 
 
 DEFAULT_SETTINGS = Settings()
@@ -74,6 +84,12 @@ class _Passthrough:
 
 def _select(term: Terminal, settings: Settings) -> Terminal:
     return _Passthrough(term) if settings.bypass else term
+
+
+def _auth(settings: Settings) -> Auth | None:
+    if settings.name is None or settings.password is None:
+        return None
+    return Auth(name=settings.name, password=settings.password)
 
 
 def _use_kitty(term: Terminal, tty: Terminal, settings: Settings) -> bool:
@@ -145,6 +161,7 @@ def copy_many(
             contents,
             aliases=aliases,
             primary=settings.primary,
+            auth=_auth(settings),
             timeout=settings.timeout,
         )
         return
@@ -169,10 +186,13 @@ def paste(
     """
     tty = _select(term, settings)
     if _use_kitty(term, tty, settings):
-        data = kitty.read(tty, mimes, primary=settings.primary, timeout=settings.timeout)
+        auth = _auth(settings)
+        data = kitty.read(tty, mimes, primary=settings.primary, auth=auth, timeout=settings.timeout)
         if any(mime in data for mime in mimes):
             return _first_available(data, mimes, [])
-        available = kitty.list_mime(tty, primary=settings.primary, timeout=settings.timeout)
+        available = kitty.list_mime(
+            tty, primary=settings.primary, auth=auth, timeout=settings.timeout
+        )
         return _first_available(data, mimes, available)
     _require_plain_text(mimes)
     try:
@@ -203,11 +223,12 @@ def paste_image(term: Terminal, settings: Settings = DEFAULT_SETTINGS) -> None:
         raise ClipboardError("pasting images requires the kitty clipboard protocol")
     if not graphics.supports(tty, timeout=DETECT_TIMEOUT):
         raise ClipboardError("displaying images requires the kitty graphics protocol")
-    available = kitty.list_mime(tty, primary=settings.primary, timeout=settings.timeout)
+    auth = _auth(settings)
+    available = kitty.list_mime(tty, primary=settings.primary, auth=auth, timeout=settings.timeout)
     mime = next((entry for entry in available if entry.startswith("image/")), None)
     if mime is None:
         raise ClipboardError("no image available on the clipboard")
-    data = kitty.read(tty, [mime], primary=settings.primary, timeout=settings.timeout)
+    data = kitty.read(tty, [mime], primary=settings.primary, auth=auth, timeout=settings.timeout)
     image = data.get(mime, b"")
     if not image:
         raise ClipboardError("no image available on the clipboard")
@@ -220,7 +241,9 @@ def clear(term: Terminal, settings: Settings = DEFAULT_SETTINGS) -> None:
     if _use_kitty(term, tty, settings):
         # The kitty protocol has no dedicated clear operation; writing no
         # data clears the clipboard.
-        kitty.write(tty, {}, primary=settings.primary, timeout=settings.timeout)
+        kitty.write(
+            tty, {}, primary=settings.primary, auth=_auth(settings), timeout=settings.timeout
+        )
     else:
         osc52.clear(tty, primary=settings.primary)
 
@@ -230,19 +253,25 @@ def list_mime(term: Terminal, settings: Settings = DEFAULT_SETTINGS) -> list[str
     tty = _select(term, settings)
     if settings.protocol is Protocol.OSC52 or not kitty.supports(tty, timeout=DETECT_TIMEOUT):
         raise ClipboardError("listing MIME types requires the kitty clipboard protocol")
-    return kitty.list_mime(tty, primary=settings.primary, timeout=settings.timeout)
+    return kitty.list_mime(
+        tty, primary=settings.primary, auth=_auth(settings), timeout=settings.timeout
+    )
 
 
 class Clipboard:
     """Clipboard access via terminal escape sequences.
 
     Each operation opens the controlling terminal in raw mode for its
-    duration, unless a terminal is passed explicitly.
+    duration, unless a terminal is passed explicitly.  If settings carry a
+    name but no password, a random password is generated for this instance,
+    so the user is asked for permission only once.
     """
 
     def __init__(
         self, settings: Settings = DEFAULT_SETTINGS, *, terminal: Terminal | None = None
     ) -> None:
+        if settings.name is not None and settings.password is None:
+            settings = replace(settings, password=str(uuid.uuid4()))
         self.settings = settings
         self._terminal = terminal
 

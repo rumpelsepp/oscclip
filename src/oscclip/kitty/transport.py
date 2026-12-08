@@ -13,6 +13,7 @@ from collections.abc import Iterator, Mapping, Sequence
 
 from oscclip.errors import ClipboardTimeoutError
 from oscclip.kitty import build, parse
+from oscclip.kitty.build import Auth
 from oscclip.kitty.parse import Packet
 from oscclip.term import Terminal
 
@@ -43,6 +44,7 @@ def write(
     *,
     aliases: Mapping[str, Sequence[str]] | None = None,
     primary: bool = False,
+    auth: Auth | None = None,
     timeout: float,
 ) -> None:
     """Write data to the system clipboard and wait for the terminal's confirmation.
@@ -52,7 +54,9 @@ def write(
     """
     request_id = new_request_id()
     sequences = list(
-        build.write_sequences(contents, aliases=aliases, primary=primary, request_id=request_id)
+        build.write_sequences(
+            contents, aliases=aliases, primary=primary, auth=auth, request_id=request_id
+        )
     )
     logger.debug(
         "sending %d OSC 5522 sequences (MIME types: %s)",
@@ -71,21 +75,24 @@ def read(
     mime_types: Sequence[str],
     *,
     primary: bool = False,
+    auth: Auth | None = None,
     timeout: float,
 ) -> dict[str, bytes]:
     """Read the given MIME types from the system clipboard."""
     logger.debug("reading MIME types from the clipboard: %s", ", ".join(mime_types))
     request_id = new_request_id()
-    tty.write(build.read_sequence(mime_types, primary=primary, request_id=request_id))
+    tty.write(build.read_sequence(mime_types, primary=primary, auth=auth, request_id=request_id))
     return parse.read_packets(
         _packets(tty, request_id, timeout, "respond to the clipboard read request")
     )
 
 
-def list_mime(tty: Terminal, *, primary: bool = False, timeout: float) -> list[str]:
+def list_mime(
+    tty: Terminal, *, primary: bool = False, auth: Auth | None = None, timeout: float
+) -> list[str]:
     """List the MIME types available on the system clipboard."""
     logger.debug("listing the MIME types available on the clipboard")
-    result = read(tty, [build.LIST_MIME], primary=primary, timeout=timeout)
+    result = read(tty, [build.LIST_MIME], primary=primary, auth=auth, timeout=timeout)
     return result.get(build.LIST_MIME, b"").decode(errors="replace").split()
 
 

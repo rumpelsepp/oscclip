@@ -314,3 +314,37 @@ def test_copy_many_unknown_alias_target(make_tty: Callable[..., FakeTty]) -> Non
 def test_copy_many_empty(make_tty: Callable[..., FakeTty]) -> None:
     with pytest.raises(ValueError, match="must not be empty"):
         clipboard.copy_many(make_tty(), {})
+
+
+# --- passwords ---
+
+
+def test_password_is_sent(make_tty: Callable[..., FakeTty]) -> None:
+    tty = make_tty(DECRPM_SUPPORTED + read_ok() + read_data("text/plain", b"x") + read_done())
+    settings = clipboard.Settings(name="app", password="secret")
+    clipboard.paste(tty, settings)
+    assert b":pw=" + b64(b"secret") + b":name=" + b64(b"app") + b";" in tty.written[1]
+
+
+def test_password_without_name_is_not_sent(make_tty: Callable[..., FakeTty]) -> None:
+    tty = make_tty(DECRPM_SUPPORTED + read_ok() + read_data("text/plain", b"x") + read_done())
+    clipboard.paste(tty, clipboard.Settings(password="secret"))
+    assert b"pw=" not in tty.written[1]
+
+
+def test_client_generates_password(make_tty: Callable[..., FakeTty]) -> None:
+    client = clipboard.Clipboard(clipboard.Settings(name="app"), terminal=make_tty())
+    first = client.settings.password
+    assert first is not None
+    assert len(first) == 36
+    other = clipboard.Clipboard(clipboard.Settings(name="app"), terminal=make_tty())
+    assert other.settings.password != first
+
+
+def test_client_keeps_password(make_tty: Callable[..., FakeTty]) -> None:
+    settings = clipboard.Settings(name="app", password="secret")
+    assert clipboard.Clipboard(settings, terminal=make_tty()).settings == settings
+
+
+def test_client_without_name_has_no_password(make_tty: Callable[..., FakeTty]) -> None:
+    assert clipboard.Clipboard(terminal=make_tty()).settings.password is None

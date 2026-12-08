@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from oscclip.cli import (
+    EPILOG,
     add_bypass_arg,
     add_protocol_arg,
     add_timeout_arg,
@@ -42,7 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="osc-copy",
         description="Copy data to the system clipboard via terminal escape sequences.",
-        epilog=EXAMPLES,
+        epilog=EXAMPLES + "\n" + EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(

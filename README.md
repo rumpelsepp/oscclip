@@ -115,6 +115,10 @@ clipboard.copy_many(
 )
 ```
 
+With `Settings(name="my app")`, `Clipboard` generates a random password and
+sends it with every request: the user is asked for permission once, not on
+every read (kitty protocol).  Pass `password=` to choose it yourself.
+
 Pass `terminal=` to use your own terminal: any object implementing
 `oscclip.Terminal` (`write()` and `read_until()`), e.g. an already opened
 `oscclip.RawTerminal`.  Failures raise subclasses of `oscclip.ClipboardError`.
@@ -141,6 +145,14 @@ internal.  `tests/test_api.py` guards it against incompatible changes.
 Terminals which implement the kitty clipboard protocol ask the user for
 permission when the clipboard is read.  In kitty, this behavior can be
 controlled with the `clipboard_control` option in `kitty.conf`.
+
+To avoid a prompt on every `osc-paste`, set a password for the shell
+session.  Once you allowed access, later requests with the same password
+are allowed without a prompt:
+
+```
+$ export OSCCLIP_PASSWORD=$(uuidgen)
+```
 
 ## Development
 
