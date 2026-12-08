@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 
 from oscclip import graphics, kitty, osc52
 from oscclip.errors import ClipboardError, ClipboardTimeoutError
-from oscclip.kitty import Auth
+from oscclip.kitty import Auth, PasteEvent
 from oscclip.mux import in_tmux, wrap_passthrough
 from oscclip.sniff import sniff_mime
 from oscclip.term import RawTerminal, Terminal, WriteOnlyTerminal
@@ -179,12 +179,17 @@ def paste(
     settings: Settings = DEFAULT_SETTINGS,
     *,
     mimes: Sequence[str] = ("text/plain",),
+    event: PasteEvent | None = None,
 ) -> ClipboardContent:
     """Read data from the system clipboard.
 
-    The first of the given MIME types which is available is returned.
+    The first of the given MIME types which is available is returned.  With
+    a paste event, the data of that paste is read using its one-time password.
     """
     tty = _select(term, settings)
+    if event is not None:
+        data = kitty.read_paste_event(tty, event, mimes, timeout=settings.timeout)
+        return _first_available(data, mimes, event.mimes)
     if _use_kitty(term, tty, settings):
         auth = _auth(settings)
         data = kitty.read(tty, mimes, primary=settings.primary, auth=auth, timeout=settings.timeout)
@@ -298,10 +303,12 @@ class Clipboard:
         with self._open() as term:
             copy_many(term, contents, self.settings, aliases=aliases)
 
-    def paste(self, *, mimes: Sequence[str] = ("text/plain",)) -> ClipboardContent:
+    def paste(
+        self, *, mimes: Sequence[str] = ("text/plain",), event: PasteEvent | None = None
+    ) -> ClipboardContent:
         """Read data from the system clipboard; see paste()."""
         with self._open() as term:
-            return paste(term, self.settings, mimes=mimes)
+            return paste(term, self.settings, mimes=mimes, event=event)
 
     def paste_image(self) -> None:
         """Paste an image and display it in the terminal; see paste_image()."""
@@ -317,3 +324,25 @@ class Clipboard:
         """List the MIME types available on the system clipboard."""
         with self._open() as term:
             return list_mime(term, self.settings)
+
+    def enable_paste_events(self) -> None:
+        """Ask the terminal to announce pastes by the user (kitty protocol).
+
+        While enabled, the terminal sends paste events instead of bracketed
+        pastes; see wait_paste_event() and find_paste_event().
+        """
+        with self._open() as term:
+            kitty.set_paste_events(_select(term, self.settings), enable=True)
+
+    def disable_paste_events(self) -> None:
+        """Stop the terminal from announcing pastes."""
+        with self._open() as term:
+            kitty.set_paste_events(_select(term, self.settings), enable=False)
+
+    def wait_paste_event(self, timeout: float) -> PasteEvent | None:
+        """Wait for the user to paste; None if no paste happens within timeout.
+
+        Pass the event to paste() to read the pasted data.
+        """
+        with self._open() as term:
+            return kitty.wait_paste_event(_select(term, self.settings), timeout=timeout)

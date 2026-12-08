@@ -7,12 +7,13 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import NoReturn
 
 from oscclip import encoding
 from oscclip.errors import ClipboardDeniedError, ClipboardProtocolError
+from oscclip.kitty.build import LIST_MIME
 
 #: DECRPM status values: 0 = not recognized, 1 = set, 2 = reset,
 #: 3 = permanently set, 4 = permanently reset.
@@ -44,6 +45,22 @@ class Packet:
     mime: str = ""
     payload: bytes = b""
     id: str = ""
+    password: str = ""
+    loc: str = ""
+
+
+@dataclass(frozen=True)
+class PasteEvent:
+    """A paste triggered by the user, announced by the terminal.
+
+    The terminal only announces the available MIME types; the data has to
+    be read explicitly.  The one-time password, if any, allows reading the
+    data without a permission prompt.
+    """
+
+    mimes: tuple[str, ...]
+    password: str | None = None
+    primary: bool = False
 
 
 def parse_decrpm(match: re.Match[bytes]) -> bool:
@@ -64,6 +81,8 @@ def parse_packet(match: re.Match[bytes]) -> Packet:
         mime=metadata.get("mime", ""),
         payload=encoding.decode_bytes(match.group(2) or b""),
         id=metadata.get("id", ""),
+        password=metadata.get("pw", ""),
+        loc=metadata.get("loc", ""),
     )
 
 
@@ -107,6 +126,49 @@ def read_packets(packets: Iterable[Packet]) -> dict[str, bytes]:
                     f"unexpected status in clipboard read response: {status}"
                 )
     raise ClipboardProtocolError("incomplete clipboard read response")
+
+
+def paste_event(packets: Sequence[Packet]) -> PasteEvent:
+    """Fold the packets of an unsolicited paste notification into an event.
+
+    The notification looks like the response to a read request for the
+    list of MIME types; the one-time password may be sent with any packet.
+    """
+    result = read_packets(packets)
+    if set(result) - {LIST_MIME}:
+        raise ClipboardProtocolError(f"unexpected MIME types in paste event: {sorted(result)}")
+    return PasteEvent(
+        mimes=tuple(result.get(LIST_MIME, b"").decode(errors="replace").split()),
+        password=next((packet.password for packet in packets if packet.password), None),
+        primary=any(packet.loc == "primary" for packet in packets),
+    )
+
+
+def collect_paste_event(packets: Iterable[Packet]) -> PasteEvent | None:
+    """Return the first complete paste event from packets without an id."""
+    collected: list[Packet] = []
+    for packet in packets:
+        if packet.type != "read":
+            continue
+        if packet.status == "OK":
+            collected = [packet]
+        elif collected:
+            collected.append(packet)
+            if packet.status == "DONE":
+                return paste_event(collected)
+    return None
+
+
+def find_paste_event(data: bytes) -> PasteEvent | None:
+    """Find the first complete paste event in terminal input.
+
+    Packets with an id answer requests and are no paste events; they are
+    skipped.  Returns None if data contains no complete paste event.
+    """
+    matches = PACKET_RE.finditer(data)
+    return collect_paste_event(
+        packet for match in matches if not (packet := parse_packet(match)).id
+    )
 
 
 def raise_for_status(status: str) -> NoReturn:

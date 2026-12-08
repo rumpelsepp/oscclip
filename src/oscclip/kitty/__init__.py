@@ -11,17 +11,30 @@ Specification: https://sw.kovidgoyal.net/kitty/clipboard/
 """
 
 from oscclip.kitty.build import LIST_MIME, Auth
-from oscclip.kitty.parse import PACKET_RE, Packet, parse_packet
-from oscclip.kitty.transport import list_mime, read, supports, write
+from oscclip.kitty.parse import PACKET_RE, Packet, PasteEvent, find_paste_event, parse_packet
+from oscclip.kitty.transport import (
+    list_mime,
+    read,
+    read_paste_event,
+    set_paste_events,
+    supports,
+    wait_paste_event,
+    write,
+)
 
 __all__ = [
     "LIST_MIME",
     "PACKET_RE",
     "Auth",
     "Packet",
+    "PasteEvent",
+    "find_paste_event",
     "list_mime",
     "parse_packet",
     "read",
+    "read_paste_event",
+    "set_paste_events",
     "supports",
+    "wait_paste_event",
     "write",
 ]

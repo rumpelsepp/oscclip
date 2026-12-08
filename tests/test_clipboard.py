@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 import pytest
 
-from oscclip import clipboard
+from oscclip import clipboard, kitty
 from oscclip.errors import ClipboardError, ClipboardTimeoutError
 from oscclip.sequences import ST
 from tests.fake_tty import FakeTty
@@ -348,3 +348,42 @@ def test_client_keeps_password(make_tty: Callable[..., FakeTty]) -> None:
 
 def test_client_without_name_has_no_password(make_tty: Callable[..., FakeTty]) -> None:
     assert clipboard.Clipboard(terminal=make_tty()).settings.password is None
+
+
+# --- paste events ---
+
+
+def _paste_event_packets(mimes: bytes) -> bytes:
+    pw = b64(b"one-time").decode()
+    return read_ok(None, extra=f":pw={pw}") + read_data(".", mimes, None) + read_done(None)
+
+
+def test_client_paste_events(make_tty: Callable[..., FakeTty]) -> None:
+    responses = (
+        _paste_event_packets(b"text/html text/plain")
+        + read_ok()
+        + read_data("text/plain", b"pasted")
+        + read_done()
+    )
+    tty = make_tty(responses)
+    client = clipboard.Clipboard(terminal=tty)
+    client.enable_paste_events()
+    event = client.wait_paste_event(0.1)
+    assert event == kitty.PasteEvent(mimes=("text/html", "text/plain"), password="one-time")
+    content = client.paste(event=event)
+    assert content == clipboard.ClipboardContent(mime="text/plain", data=b"pasted")
+    client.disable_paste_events()
+    assert tty.written[0] == b"\x1b[?5522h"
+    assert b":pw=" + b64(b"one-time") + b":name=" + b64(b"Paste event") in tty.written[1]
+    assert tty.written[2] == b"\x1b[?5522l"
+
+
+def test_paste_event_missing_mime(make_tty: Callable[..., FakeTty]) -> None:
+    tty = make_tty(read_ok() + read_done())
+    event = kitty.PasteEvent(mimes=("image/png",))
+    with pytest.raises(ClipboardError, match="the clipboard contains: image/png"):
+        clipboard.paste(tty, event=event)
+
+
+def test_client_wait_paste_event_timeout(make_tty: Callable[..., FakeTty]) -> None:
+    assert clipboard.Clipboard(terminal=make_tty()).wait_paste_event(0.01) is None

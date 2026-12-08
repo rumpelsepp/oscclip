@@ -14,7 +14,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from oscclip.errors import ClipboardTimeoutError
 from oscclip.kitty import build, parse
 from oscclip.kitty.build import Auth
-from oscclip.kitty.parse import Packet
+from oscclip.kitty.parse import Packet, PasteEvent
 from oscclip.term import Terminal
 
 logger = logging.getLogger(__name__)
@@ -96,11 +96,35 @@ def list_mime(
     return result.get(build.LIST_MIME, b"").decode(errors="replace").split()
 
 
-def _packets(tty: Terminal, request_id: str, timeout: float, action: str) -> Iterator[Packet]:
+def set_paste_events(tty: Terminal, *, enable: bool) -> None:
+    """Enable or disable paste events (mode 5522)."""
+    logger.debug("%s paste events", "enabling" if enable else "disabling")
+    tty.write(build.paste_events_sequence(enable=enable))
+
+
+def wait_paste_event(tty: Terminal, *, timeout: float) -> PasteEvent | None:
+    """Wait for the user to paste; returns None if no paste happens in time."""
+    try:
+        return parse.collect_paste_event(_packets(tty, None, timeout, "paste"))
+    except ClipboardTimeoutError:
+        return None
+
+
+def read_paste_event(
+    tty: Terminal, event: PasteEvent, mime_types: Sequence[str], *, timeout: float
+) -> dict[str, bytes]:
+    """Read data of a paste event, using its one-time password if any."""
+    auth = None if event.password is None else Auth(build.PASTE_EVENT_NAME, event.password)
+    return read(tty, mime_types, primary=event.primary, auth=auth, timeout=timeout)
+
+
+def _packets(
+    tty: Terminal, request_id: str | None, timeout: float, action: str
+) -> Iterator[Packet]:
     """Iterate the packets which belong to a request as they arrive.
 
-    Packets with another id, or without one, do not answer this request
-    and are skipped.
+    Packets with another id answer other requests and are skipped; with
+    request_id None, only packets without an id (paste events) are yielded.
     Raises ClipboardTimeoutError if no matching packet arrives in time.
     """
     deadline = time.monotonic() + timeout
@@ -118,7 +142,7 @@ def _packets(tty: Terminal, request_id: str, timeout: float, action: str) -> Ite
             packet.id,
             len(packet.payload),
         )
-        if packet.id != request_id:
+        if packet.id != (request_id or ""):
             logger.debug("skipping packet which does not belong to the request")
             continue
         deadline = time.monotonic() + timeout

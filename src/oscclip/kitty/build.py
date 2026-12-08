@@ -18,7 +18,10 @@ CHUNK_SIZE = 4096
 #: Special "MIME type" to request the list of available MIME types.
 LIST_MIME = "."
 
-#: The private mode number of the protocol.
+#: Human readable name to use with the one-time password of a paste event.
+PASTE_EVENT_NAME = "Paste event"
+
+#: The private mode number of the protocol (DECRQM, paste events).
 MODE = b"5522"
 
 
@@ -36,6 +39,11 @@ class Auth:
 def capability_query() -> bytes:
     """Build a DECRQM query for mode 5522."""
     return CSI + b"?" + MODE + b"$p"
+
+
+def paste_events_sequence(*, enable: bool) -> bytes:
+    """Build the sequence which enables or disables paste events (mode 5522)."""
+    return CSI + b"?" + MODE + (b"h" if enable else b"l")
 
 
 def write_sequences(

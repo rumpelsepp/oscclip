@@ -40,6 +40,7 @@ def test_exports() -> None:
         "ClipboardError",
         "ClipboardProtocolError",
         "ClipboardTimeoutError",
+        "PasteEvent",
         "Protocol",
         "RawTerminal",
         "Settings",
@@ -48,6 +49,7 @@ def test_exports() -> None:
         "clear",
         "copy",
         "copy_many",
+        "find_paste_event",
         "list_mime",
         "paste",
         "paste_image",
@@ -84,6 +86,12 @@ def test_clipboard_content() -> None:
     )
 
 
+def test_paste_event() -> None:
+    fields = {f.name: f.default for f in dataclasses.fields(oscclip.PasteEvent)}
+    assert fields == {"mimes": dataclasses.MISSING, "password": None, "primary": False}
+    assert params(oscclip.find_paste_event) == [("data", POS, REQUIRED)]
+
+
 def test_errors() -> None:
     assert issubclass(oscclip.ClipboardError, Exception)
     for error in (
@@ -115,9 +123,17 @@ def test_clipboard_signatures() -> None:
     assert params(cls.paste) == [
         ("self", POS, REQUIRED),
         ("mimes", KW, ("text/plain",)),
+        ("event", KW, None),
     ]
-    for method in (cls.paste_image, cls.clear, cls.list_mime):
+    for method in (
+        cls.paste_image,
+        cls.clear,
+        cls.list_mime,
+        cls.enable_paste_events,
+        cls.disable_paste_events,
+    ):
         assert params(method) == [("self", POS, REQUIRED)]
+    assert params(cls.wait_paste_event) == [("self", POS, REQUIRED), ("timeout", POS, REQUIRED)]
 
 
 def test_function_signatures() -> None:
@@ -140,6 +156,7 @@ def test_function_signatures() -> None:
         term,
         settings,
         ("mimes", KW, ("text/plain",)),
+        ("event", KW, None),
     ]
     for func in (oscclip.paste_image, oscclip.clear, oscclip.list_mime):
         assert params(func) == [term, settings]

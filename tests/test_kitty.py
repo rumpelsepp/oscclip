@@ -285,11 +285,16 @@ def test_read_sequence_auth_and_primary() -> None:
     )
 
 
+def test_paste_events_sequence() -> None:
+    assert build.paste_events_sequence(enable=True) == b"\x1b[?5522h"
+    assert build.paste_events_sequence(enable=False) == b"\x1b[?5522l"
+
+
 def test_read_skips_packets_of_other_requests(make_tty: Callable[..., FakeTty]) -> None:
     responses = (
         read_ok("other")
         + read_data("text/plain", b"foreign", "other")
-        + read_data("text/plain", b"no id", None)
+        + read_data("text/plain", b"paste event", None)
         + read_ok()
         + read_data("text/plain", b"hello")
         + read_done()
@@ -307,3 +312,61 @@ def test_read_without_id_times_out(make_tty: Callable[..., FakeTty]) -> None:
     tty = make_tty(read_ok(None) + read_data("text/plain", b"x", None) + read_done(None))
     with pytest.raises(ClipboardTimeoutError):
         kitty.read(tty, ["text/plain"], timeout=0.1)
+
+
+def _paste_event(mimes: bytes, *, extra: str = "") -> bytes:
+    return read_ok(None, extra=extra) + read_data(".", mimes, None) + read_done(None)
+
+
+def test_find_paste_event() -> None:
+    pw = b64(b"one-time").decode()
+    data = b"typed" + _paste_event(b"text/plain image/png\n", extra=f":pw={pw}") + b"more"
+    assert kitty.find_paste_event(data) == kitty.PasteEvent(
+        mimes=("text/plain", "image/png"), password="one-time", primary=False
+    )
+
+
+def test_find_paste_event_primary_without_password() -> None:
+    event = kitty.find_paste_event(_paste_event(b"text/plain", extra=":loc=primary"))
+    assert event == kitty.PasteEvent(mimes=("text/plain",), password=None, primary=True)
+
+
+def test_find_paste_event_ignores_responses() -> None:
+    data = read_ok() + read_data(".", b"text/plain") + read_done()
+    assert kitty.find_paste_event(data) is None
+
+
+def test_find_paste_event_incomplete() -> None:
+    assert kitty.find_paste_event(read_ok(None) + read_data(".", b"text/plain", None)) is None
+
+
+def test_paste_event_rejects_data() -> None:
+    data = read_ok(None) + read_data("text/plain", b"x", None) + read_done(None)
+    with pytest.raises(ClipboardProtocolError):
+        kitty.find_paste_event(data)
+
+
+def test_wait_paste_event(make_tty: Callable[..., FakeTty]) -> None:
+    tty = make_tty(read_ok() + read_done() + _paste_event(b"text/plain"))
+    event = kitty.wait_paste_event(tty, timeout=0.1)
+    assert event == kitty.PasteEvent(mimes=("text/plain",))
+
+
+def test_wait_paste_event_timeout(make_tty: Callable[..., FakeTty]) -> None:
+    assert kitty.wait_paste_event(make_tty(), timeout=0.01) is None
+
+
+def test_read_paste_event(make_tty: Callable[..., FakeTty]) -> None:
+    tty = make_tty(read_ok() + read_data("text/plain", b"pasted") + read_done())
+    event = kitty.PasteEvent(mimes=("text/plain",), password="one-time", primary=True)
+    assert kitty.read_paste_event(tty, event, ["text/plain"], timeout=0.1) == {
+        "text/plain": b"pasted"
+    }
+    assert tty.written == [
+        build.read_sequence(
+            ["text/plain"],
+            primary=True,
+            auth=build.Auth(name="Paste event", password="one-time"),
+            request_id="test",
+        )
+    ]

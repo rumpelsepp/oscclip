@@ -119,6 +119,21 @@ With `Settings(name="my app")`, `Clipboard` generates a random password and
 sends it with every request: the user is asked for permission once, not on
 every read (kitty protocol).  Pass `password=` to choose it yourself.
 
+Interactive programs can react to pastes by the user (kitty protocol paste
+events).  The terminal announces the available MIME types and a one-time
+password instead of sending a bracketed paste:
+
+```python
+clipboard.enable_paste_events()
+event = clipboard.wait_paste_event(timeout=60)
+if event is not None:
+    content = clipboard.paste(mimes=["text/html", "text/plain"], event=event)
+clipboard.disable_paste_events()
+```
+
+Programs with their own input loop use `oscclip.find_paste_event(data)` on
+the bytes read from the terminal instead of `wait_paste_event()`.
+
 Pass `terminal=` to use your own terminal: any object implementing
 `oscclip.Terminal` (`write()` and `read_until()`), e.g. an already opened
 `oscclip.RawTerminal`.  Failures raise subclasses of `oscclip.ClipboardError`.

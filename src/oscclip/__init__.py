@@ -28,6 +28,7 @@ from oscclip.errors import (
     ClipboardProtocolError,
     ClipboardTimeoutError,
 )
+from oscclip.kitty import PasteEvent, find_paste_event
 from oscclip.term import RawTerminal, Terminal, WriteOnlyTerminal
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
@@ -39,6 +40,7 @@ __all__ = [
     "ClipboardError",
     "ClipboardProtocolError",
     "ClipboardTimeoutError",
+    "PasteEvent",
     "Protocol",
     "RawTerminal",
     "Settings",
@@ -47,6 +49,7 @@ __all__ = [
     "clear",
     "copy",
     "copy_many",
+    "find_paste_event",
     "list_mime",
     "paste",
     "paste_image",
