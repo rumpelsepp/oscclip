@@ -82,6 +82,24 @@ $ echo "Foo" | osc-copy --bypass
 
 Run `osc-copy --help` / `osc-paste --help` for the full list of options.
 
+## Library
+
+`oscclip` can be used as a library.  `Clipboard` opens the controlling
+terminal for each operation:
+
+```python
+from oscclip import Clipboard, Protocol, Settings
+
+clipboard = Clipboard(Settings(protocol=Protocol.AUTO, primary=False))
+clipboard.copy(b"Foo")
+content = clipboard.paste(mimes=["text/plain"])
+print(content.mime, content.data)
+```
+
+Pass `terminal=` to use an already opened terminal (any object implementing
+`oscclip.Terminal`, e.g. `oscclip.RawTerminal`).  Failures raise subclasses
+of `oscclip.ClipboardError`.
+
 ## Permissions
 
 Terminals which implement the kitty clipboard protocol ask the user for

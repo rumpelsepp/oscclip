@@ -13,6 +13,7 @@ from collections.abc import Callable
 
 import pytest
 
+from oscclip import clipboard
 from oscclip.cli import copy as osc_copy
 from oscclip.cli import paste as osc_paste
 from oscclip.sequences import ST
@@ -33,8 +34,7 @@ def fake_term(monkeypatch: pytest.MonkeyPatch) -> Callable[..., FakeTty]:
 
     def factory(responses: bytes = b"") -> FakeTty:
         tty = FakeTty(responses)
-        monkeypatch.setattr(osc_copy, "RawTerminal", lambda: FakeRawTerminal(tty))
-        monkeypatch.setattr(osc_paste, "RawTerminal", lambda: FakeRawTerminal(tty))
+        monkeypatch.setattr(clipboard, "RawTerminal", lambda: FakeRawTerminal(tty))
         return tty
 
     return factory

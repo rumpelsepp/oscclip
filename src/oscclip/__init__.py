@@ -7,6 +7,7 @@
 import logging
 
 from oscclip.clipboard import (
+    Clipboard,
     ClipboardContent,
     Protocol,
     Settings,
@@ -22,17 +23,21 @@ from oscclip.errors import (
     ClipboardProtocolError,
     ClipboardTimeoutError,
 )
+from oscclip.term import RawTerminal, Terminal
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
+    "Clipboard",
     "ClipboardContent",
     "ClipboardDeniedError",
     "ClipboardError",
     "ClipboardProtocolError",
     "ClipboardTimeoutError",
     "Protocol",
+    "RawTerminal",
     "Settings",
+    "Terminal",
     "clear",
     "copy",
     "list_mime",

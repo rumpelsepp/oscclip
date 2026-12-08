@@ -10,7 +10,6 @@ import argparse
 import sys
 from collections.abc import Sequence
 
-from oscclip import clipboard
 from oscclip.cli import (
     add_bypass_arg,
     add_protocol_arg,
@@ -21,7 +20,7 @@ from oscclip.cli import (
     entrypoint,
     settings_from_args,
 )
-from oscclip.term import RawTerminal
+from oscclip.clipboard import Clipboard
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -69,12 +68,11 @@ def copy(args: argparse.Namespace) -> int:
     if args.trim:
         data = data.strip()
 
-    settings = settings_from_args(args)
-    with RawTerminal() as term:
-        if args.clear:
-            clipboard.clear(term, settings)
-        else:
-            clipboard.copy(term, data, settings, mime=args.mime)
+    clipboard = Clipboard(settings_from_args(args))
+    if args.clear:
+        clipboard.clear()
+    else:
+        clipboard.copy(data, mime=args.mime)
     return 0
 
 

@@ -250,3 +250,24 @@ def test_paste_image_no_graphics_support(make_tty: Callable[..., FakeTty]) -> No
 def test_paste_image_no_kitty_support(make_tty: Callable[..., FakeTty]) -> None:
     with pytest.raises(ClipboardError):
         clipboard.paste_image(make_tty())
+
+
+def test_client_copy(make_tty: Callable[..., FakeTty]) -> None:
+    tty = make_tty()
+    settings = clipboard.Settings(protocol=clipboard.Protocol.OSC52)
+    clipboard.Clipboard(settings, terminal=tty).copy(b"data")
+    assert tty.written == [b"\x1b]52;c;" + b64(b"data") + b"\x07"]
+
+
+def test_client_list_mime(make_tty: Callable[..., FakeTty]) -> None:
+    responses = (
+        DECRPM_SUPPORTED + read_ok() + read_data(".", b"text/plain image/png\n") + read_done()
+    )
+    tty = make_tty(responses)
+    assert clipboard.Clipboard(terminal=tty).list_mime() == ["text/plain", "image/png"]
+
+
+def test_client_paste(make_tty: Callable[..., FakeTty]) -> None:
+    responses = DECRPM_SUPPORTED + read_ok() + read_data("text/plain", b"hello") + read_done()
+    content = clipboard.Clipboard(terminal=make_tty(responses)).paste()
+    assert content == clipboard.ClipboardContent(mime="text/plain", data=b"hello")

@@ -10,7 +10,6 @@ import argparse
 import sys
 from collections.abc import Sequence
 
-from oscclip import clipboard
 from oscclip.cli import (
     add_bypass_arg,
     add_protocol_arg,
@@ -22,8 +21,7 @@ from oscclip.cli import (
     entrypoint,
     settings_from_args,
 )
-from oscclip.clipboard import ClipboardContent
-from oscclip.term import RawTerminal
+from oscclip.clipboard import Clipboard, ClipboardContent
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -74,18 +72,15 @@ def write_output(content: ClipboardContent, *, trim: bool) -> None:
 
 def paste(args: argparse.Namespace) -> int:
     """Read data from the system clipboard."""
-    mimes = args.mime or ["text/plain"]
-    settings = settings_from_args(args)
-
-    with RawTerminal() as term:
-        if args.image:
-            clipboard.paste_image(term, settings)
-            return 0
-        if args.list_mime:
-            for mime in clipboard.list_mime(term, settings):
-                print(mime)
-            return 0
-        content = clipboard.paste(term, settings, mimes=mimes)
+    clipboard = Clipboard(settings_from_args(args))
+    if args.image:
+        clipboard.paste_image()
+        return 0
+    if args.list_mime:
+        for mime in clipboard.list_mime():
+            print(mime)
+        return 0
+    content = clipboard.paste(mimes=args.mime or ["text/plain"])
 
     if not content.data:
         die("the clipboard is empty")

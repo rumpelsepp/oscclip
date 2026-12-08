@@ -6,17 +6,18 @@
 
 from __future__ import annotations
 
+import contextlib
 import enum
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
 from dataclasses import dataclass
 
 from oscclip import graphics, kitty, osc52
 from oscclip.errors import ClipboardError, ClipboardTimeoutError
 from oscclip.mux import in_tmux, wrap_passthrough
 from oscclip.sniff import sniff_mime
-from oscclip.term import Terminal
+from oscclip.term import RawTerminal, Terminal
 
 logger = logging.getLogger(__name__)
 
@@ -181,3 +182,50 @@ def list_mime(term: Terminal, settings: Settings = DEFAULT_SETTINGS) -> list[str
     if settings.protocol is Protocol.OSC52 or not kitty.supports(tty, timeout=DETECT_TIMEOUT):
         raise ClipboardError("listing MIME types requires the kitty clipboard protocol")
     return kitty.list_mime(tty, primary=settings.primary, timeout=settings.timeout)
+
+
+class Clipboard:
+    """Clipboard access via terminal escape sequences.
+
+    Each operation opens the controlling terminal in raw mode for its
+    duration, unless a terminal is passed explicitly.
+    """
+
+    def __init__(
+        self, settings: Settings = DEFAULT_SETTINGS, *, terminal: Terminal | None = None
+    ) -> None:
+        self.settings = settings
+        self._terminal = terminal
+
+    @contextlib.contextmanager
+    def _open(self) -> Generator[Terminal]:
+        if self._terminal is not None:
+            yield self._terminal
+            return
+        with RawTerminal() as term:
+            yield term
+
+    def copy(self, data: bytes, *, mime: str = "auto") -> None:
+        """Copy data to the system clipboard; see copy()."""
+        with self._open() as term:
+            copy(term, data, self.settings, mime=mime)
+
+    def paste(self, *, mimes: Sequence[str] = ("text/plain",)) -> ClipboardContent:
+        """Read data from the system clipboard; see paste()."""
+        with self._open() as term:
+            return paste(term, self.settings, mimes=mimes)
+
+    def paste_image(self) -> None:
+        """Paste an image and display it in the terminal; see paste_image()."""
+        with self._open() as term:
+            paste_image(term, self.settings)
+
+    def clear(self) -> None:
+        """Clear the system clipboard."""
+        with self._open() as term:
+            clear(term, self.settings)
+
+    def list_mime(self) -> list[str]:
+        """List the MIME types available on the system clipboard."""
+        with self._open() as term:
+            return list_mime(term, self.settings)
